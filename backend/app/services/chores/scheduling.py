@@ -30,6 +30,19 @@ def _latest_completion_date_for_scope(session: Session, chore: Chore, child: Chi
 
 
 def scheduled_occurrence_for_target(session: Session, chore: Chore, child: Child, target_date: date) -> date | None:
+    latest_completion = None
+    if chore.schedule_mode == ScheduleMode.AFTER_COMPLETION:
+        latest_completion = _latest_completion_date_for_scope(session, chore, child)
+    return scheduled_occurrence_from_latest_completion(chore, target_date, latest_completion)
+
+
+def scheduled_occurrence_from_latest_completion(
+    chore: Chore,
+    target_date: date,
+    latest_completion: date | None,
+) -> date | None:
+    """Pure occurrence calculation shared by point and batch eligibility reads."""
+
     if target_date < chore.start_date:
         return None
     if chore.schedule_mode == ScheduleMode.NONE:
@@ -44,10 +57,9 @@ def scheduled_occurrence_for_target(session: Session, chore: Chore, child: Child
         return target_date if delta_days >= 0 and delta_days % step_days == 0 else None
     if chore.schedule_mode == ScheduleMode.AFTER_COMPLETION:
         step_days = (chore.schedule_interval or 1) * _schedule_unit_days(chore.schedule_unit)
-        latest_completion = _latest_completion_date_for_scope(session, chore, child)
         due_date = chore.start_date if latest_completion is None else latest_completion + timedelta(days=step_days)
         return due_date if target_date >= due_date else None
     return None
 
 
-__all__ = ["scheduled_occurrence_for_target"]
+__all__ = ["scheduled_occurrence_for_target", "scheduled_occurrence_from_latest_completion"]

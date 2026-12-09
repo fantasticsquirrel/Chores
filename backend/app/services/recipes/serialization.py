@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.identity import Child, User
+from app.models.identity import Child
 from app.models.recipes import (
     Recipe,
     RecipeCategory,
@@ -120,13 +120,17 @@ def step_dict(session: Session, step: RecipeStep) -> dict[str, object]:
     }
 
 
+def parent_label(user_id: int) -> str:
+    # Recipe attribution distinguishes household reviewers without sharing login addresses.
+    return f"Parent #{user_id}"
+
+
 def reviewer_name(session: Session, feedback: RecipeFeedback) -> str:
     if feedback.reviewer_type == "PARENT" and feedback.parent_user_id is not None:
-        parent = session.get(User, feedback.parent_user_id)
-        return parent.email if parent is not None else "Parent"
+        return parent_label(feedback.parent_user_id)
     if feedback.child_id is not None:
         child = session.get(Child, feedback.child_id)
-        return child.name if child is not None else "Child"
+        return child.name if child is not None and "@" not in child.name else "Child"
     return "Family member"
 
 
@@ -169,8 +173,7 @@ def recipe_feedback(session: Session, recipe_id: int) -> list[RecipeFeedback]:
 
 def summary_dict(session: Session, recipe: Recipe) -> dict[str, object]:
     data = recipe_base_dict(recipe)
-    creator = session.get(User, recipe.owner_user_id)
-    data["creator_email"] = creator.email if creator is not None else "Unknown family member"
+    data["creator_label"] = parent_label(recipe.owner_user_id)
     data["categories"] = [category_dict(category) for category in recipe_categories(session, recipe.id)]
     data["tags"] = [tag_dict(tag) for tag in recipe_tags(session, recipe.id)]
     data["ingredient_count"] = session.scalar(select(RecipeIngredient.id).where(RecipeIngredient.recipe_id == recipe.id).limit(1)) is not None and len(

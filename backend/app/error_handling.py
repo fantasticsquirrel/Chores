@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.security import passwords as password_security
@@ -18,12 +19,64 @@ from app.security.sessions import SESSION_COOKIE_NAME
 
 logger = logging.getLogger(__name__)
 
+PRIVATE_NO_STORE_CACHE_CONTROL = "private, no-store"
+PUBLIC_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+_PUBLIC_ASSET_PATH_PREFIX = "/chore/assets/"
+
 _PASSWORD_RESET_REQUEST_PATH = "/chore-api/auth/password-reset/request"
 _PASSWORD_RESET_CONFIRM_PATH = "/chore-api/auth/password-reset/confirm"
 _REGISTRATION_REQUEST_PATH = "/chore-api/auth/registration/request"
 _REGISTRATION_VERIFY_PATH = "/chore-api/auth/registration/verify"
 _PASSWORD_RESET_REQUEST_ACK = "If an eligible account exists for that address, reset instructions will arrive shortly."
 _PASSWORD_RESET_CONFIRM_ACK = "Try signing in. If you cannot sign in, request a new reset link."
+
+
+def _cache_control_values(headers: list[tuple[bytes, bytes]]) -> str:
+    return ",".join(
+        value.decode("latin-1")
+        for key, value in headers
+        if key.lower() == b"cache-control"
+    ).lower()
+
+
+class ResponseCachePolicyMiddleware:
+    """Make dynamic responses private/non-cacheable unless explicitly public.
+
+    This pure ASGI wrapper is intentionally the outermost user middleware so
+    responses emitted early by CSRF/body-limit middleware receive the same
+    default as route responses. Only real, resolved Vite assets may retain the
+    explicit immutable-public policy assigned by the frontend file handler.
+    """
+
+    def __init__(self, app):  # type: ignore[no-untyped-def]
+        self.app = app
+
+    async def __call__(self, scope, receive, send):  # type: ignore[no-untyped-def]
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        path = scope.get("path", "")
+
+        async def cache_safe_send(message):  # type: ignore[no-untyped-def]
+            if message["type"] == "http.response.start":
+                raw_headers = message.setdefault("headers", [])
+                cache_control = _cache_control_values(raw_headers)
+                sets_cookie = any(key.lower() == b"set-cookie" for key, _ in raw_headers)
+                explicit_public_asset = (
+                    not sets_cookie
+                    and message["status"] in {200, 206, 304}
+                    and path.startswith(_PUBLIC_ASSET_PATH_PREFIX)
+                    and cache_control == PUBLIC_IMMUTABLE_CACHE_CONTROL
+                )
+                directives = {part.strip() for part in cache_control.split(",")}
+                # Preserve the exact no-store policies of public recovery and
+                # similarly strict endpoints, but not ambiguous/mixed directives.
+                strict_no_store = directives in ({"no-store"}, {"private", "no-store"})
+                if sets_cookie or (not strict_no_store and not explicit_public_asset):
+                    MutableHeaders(scope=message)["Cache-Control"] = PRIVATE_NO_STORE_CACHE_CONTROL
+            await send(message)
+
+        await self.app(scope, receive, cache_safe_send)
 
 
 def _request_correlation_id(request: Request) -> str:
@@ -286,4 +339,5 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=500,
             content=_error_payload("Internal server error."),
+            headers={"Cache-Control": PRIVATE_NO_STORE_CACHE_CONTROL},
         )

@@ -17,14 +17,59 @@ class ModuleService:
             session.add(Module(key=module.key, name=module.name, description=module.description, enabled=module.key != "family-tree"))
         session.flush()
 
-    def list_effective_modules(self, session: Session, user: User) -> list[AppModule]:
-        self.ensure_catalog(session)
+    def list_effective_modules(
+        self,
+        session: Session,
+        user: User,
+        *,
+        read_only: bool = False,
+    ) -> list[AppModule]:
+        """Return visible modules, optionally without repairing the catalog.
+
+        The ordinary access gates retain their lazy catalog repair behavior.
+        Read-only aggregates can instead interpret missing rows using the same
+        defaults that ``ensure_catalog`` would persist, without flushing writes.
+        """
+
+        if read_only:
+            with session.no_autoflush:
+                return self._list_effective_modules(
+                    session,
+                    user,
+                    repair_catalog=False,
+                )
+        return self._list_effective_modules(session, user, repair_catalog=True)
+
+    def _list_effective_modules(
+        self,
+        session: Session,
+        user: User,
+        *,
+        repair_catalog: bool,
+    ) -> list[AppModule]:
         catalog = {module.key: module for module in AVAILABLE_MODULES}
         allowed_keys = set(DEFAULT_ROLE_MODULES.get(user.role, ()))
 
-        enabled_catalog_keys = set(
-            session.scalars(select(Module.key).where(Module.enabled.is_(True))).all()
-        )
+        if not repair_catalog:
+            catalog_rows = dict(
+                session.execute(
+                    select(Module.key, Module.enabled).where(Module.key.in_(catalog))
+                ).all()
+            )
+            enabled_catalog_keys = {
+                module.key
+                for module in AVAILABLE_MODULES
+                if (
+                    bool(catalog_rows[module.key])
+                    if module.key in catalog_rows
+                    else module.key != "family-tree"
+                )
+            }
+        else:
+            self.ensure_catalog(session)
+            enabled_catalog_keys = set(
+                session.scalars(select(Module.key).where(Module.enabled.is_(True))).all()
+            )
         allowed_keys &= enabled_catalog_keys
 
         household_overrides = {

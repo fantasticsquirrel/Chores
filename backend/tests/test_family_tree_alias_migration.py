@@ -75,10 +75,13 @@ def test_alias_history_migration_preserves_existing_rows_and_unfiltered_schema(t
                 assert all(row in after_head[name][1] for row in old[1]), name
                 added = [row for row in after_head[name][1] if row not in old[1]]
                 assert all("discovery-lab" in row for row in added), name
+            elif name == "notification_delivery_attempts":
+                assert "lease_token VARCHAR(64)" in after_head[name][0]
+                assert after_head[name][1] == [tuple(row) + (None,) for row in old[1]]
             else:
                 assert after_head[name] == old, name
         for table in RETAINED_HOMESCHOOL_TABLES:
             assert after_head[table.name][1] == []
-        assert c.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '20261031_0032'
+        assert c.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '20261209_web_push_lease'
     command.check(cfg)
     engine.dispose()

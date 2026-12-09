@@ -221,7 +221,7 @@ class RecipeSummaryResponse(BaseModel):
     id: int
     household_id: int
     owner_user_id: int
-    creator_email: str
+    creator_label: str
     parent_recipe_id: int | None
     title: str
     description: str
@@ -241,6 +241,11 @@ class RecipeSummaryResponse(BaseModel):
     tags: list[RecipeTagResponse] = Field(default_factory=list)
     ingredient_count: int = 0
     feedback_summary: RecipeFeedbackSummary = Field(default_factory=RecipeFeedbackSummary)
+
+
+class RecipeSummaryPageResponse(BaseModel):
+    items: list[RecipeSummaryResponse]
+    next_cursor: str | None = None
 
 
 class RecipeDetailResponse(RecipeSummaryResponse):

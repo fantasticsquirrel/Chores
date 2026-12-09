@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import ipaddress
 import json
+import os
 import re
-import socket
-import urllib.parse
-import urllib.request
 from html.parser import HTMLParser
 from typing import Any
 
@@ -16,10 +13,17 @@ from app.models.identity import User
 from app.models.recipes import Recipe
 from app.schemas.recipes import CreateRecipeRequest
 from app.services.recipes.management import create_owned_recipe
+from app.services.recipes.public_transport import (
+    PublicOnlyHttpTransport,
+    PublicTransportError,
+    PublicUrlPolicyError,
+)
 
 MAX_RECIPE_IMPORT_BYTES = 2_000_000
 RECIPE_IMPORT_TIMEOUT_SECONDS = 10
 RECIPE_IMPORT_USER_AGENT = "FamilyManagerRecipeImporter/1.0"
+RECIPE_IMPORT_TRANSPORT = PublicOnlyHttpTransport()
+_ENABLED_VALUES = {"1", "true", "yes", "on"}
 
 
 class JsonLdParser(HTMLParser):
@@ -142,16 +146,25 @@ def recipe_payload_from_html(html: str, source_url: str) -> CreateRecipeRequest:
 
 
 def fetch_recipe_payload_from_url(url: str) -> CreateRecipeRequest:
-    _validate_import_url(url)
-    request = urllib.request.Request(url, headers={"User-Agent": RECIPE_IMPORT_USER_AGENT})
+    if os.getenv("RECIPE_URL_IMPORTS_ENABLED", "true").strip().lower() not in _ENABLED_VALUES:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Recipe URL imports are disabled.",
+        )
     try:
-        with urllib.request.urlopen(request, timeout=RECIPE_IMPORT_TIMEOUT_SECONDS) as response:
-            headers = getattr(response, "headers", None)
-            charset = "utf-8"
-            if headers is not None and hasattr(headers, "get_content_charset"):
-                charset = headers.get_content_charset() or "utf-8"
-            html = response.read(MAX_RECIPE_IMPORT_BYTES).decode(charset, errors="replace")
-    except Exception as exc:  # noqa: BLE001 - convert network/parser failures to API errors.
+        response = RECIPE_IMPORT_TRANSPORT.fetch(
+            url,
+            timeout_seconds=RECIPE_IMPORT_TIMEOUT_SECONDS,
+            max_bytes=MAX_RECIPE_IMPORT_BYTES,
+            headers={"User-Agent": RECIPE_IMPORT_USER_AGENT},
+        )
+        html = response.body.decode(response.charset, errors="replace")
+    except PublicUrlPolicyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Recipe URL is not allowed.",
+        ) from exc
+    except (PublicTransportError, LookupError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Could not fetch recipe URL.") from exc
 
     return recipe_payload_from_html(html, url)
@@ -160,30 +173,3 @@ def fetch_recipe_payload_from_url(url: str) -> CreateRecipeRequest:
 def stage_recipe_url_import(session: Session, actor: User, url: str) -> Recipe:
     recipe_payload = fetch_recipe_payload_from_url(url)
     return create_owned_recipe(session, actor, recipe_payload)
-
-
-def _validate_import_url(url: str) -> None:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Recipe URL is not allowed.")
-
-    host = parsed.hostname
-    _reject_unsafe_host(host)
-    try:
-        resolved = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
-    except OSError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Could not resolve recipe URL.") from exc
-    for *_, sockaddr in resolved:
-        address = str(sockaddr[0])
-        _reject_unsafe_host(address)
-
-
-def _reject_unsafe_host(host: str) -> None:
-    if host.lower() == "localhost":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Recipe URL host is not allowed.")
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return
-    if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Recipe URL host is not allowed.")

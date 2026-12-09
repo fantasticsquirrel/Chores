@@ -67,6 +67,8 @@ class NotificationDeliveryAttempt(Base):
     __tablename__ = "notification_delivery_attempts"
     __table_args__ = (
         Index("uq_notification_delivery_attempt_channel", "notification_id", "channel", unique=True),
+        Index("uq_notification_delivery_attempts_lease_token", "lease_token", unique=True),
+        Index("ix_notification_delivery_attempts_queue_claim", "channel", "status", "attempted_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -75,5 +77,5 @@ class NotificationDeliveryAttempt(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     error_message: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
-
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
 

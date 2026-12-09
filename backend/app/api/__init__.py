@@ -11,6 +11,7 @@ from app.api.billing import router as billing_router
 from app.api.households import router as households_router
 from app.api.ops import router as ops_router
 from app.api.family_tree import router as family_tree_router
+from app.api.parent_today import router as parent_today_router
 
 __all__ = [
     "auth_router",
@@ -24,6 +25,7 @@ __all__ = [
     "modules_router",
     "notifications_router",
     "ops_router",
+    "parent_today_router",
     "recipes_router",
     "workflow_router",
 ]

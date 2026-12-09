@@ -21,12 +21,14 @@ from app.schemas.recipes import (
     RecipeDetailResponse,
     RecipeScaleResponse,
     RecipeSummaryResponse,
+    RecipeSummaryPageResponse,
     RecipeTagResponse,
     UpdateRecipeCategoryRequest,
     UpdateRecipeRequest,
     UpdateRecipeTagRequest,
     UpsertRecipeFeedbackRequest,
 )
+from app.services.keyset_pagination import InvalidCursor
 from app.services.recipes.backup import (
     serialize_household_recipe_backup,
     serialize_recipe_backup_import,
@@ -37,9 +39,10 @@ from app.services.recipes.catalog import (
     create_owned_tag,
     delete_owned_category,
     delete_owned_tag,
-    list_household_recipes,
+    list_household_recipe_summaries,
     list_owned_categories,
     list_owned_tags,
+    page_household_recipes,
     update_owned_category,
     update_owned_tag,
 )
@@ -59,9 +62,9 @@ from app.services.recipes.serialization import (
     category_dict,
     detail_dict,
     feedback_dict,
-    summary_dict,
     tag_dict,
 )
+from app.services.recipes.summary_batch import summary_dicts
 
 router = APIRouter(prefix="/recipes", tags=["recipes"])
 _require_recipes_access = require_module_access(MODULE_RECIPES, UserRole.PARENT_ADMIN, UserRole.PARENT)
@@ -149,7 +152,7 @@ def list_recipes(
     current_user: User = Depends(_require_recipes_access),
     session: Session = Depends(get_db_session),
 ) -> list[dict[str, object]]:
-    recipes = list_household_recipes(
+    return list_household_recipe_summaries(
         session,
         current_user,
         query=query,
@@ -160,7 +163,39 @@ def list_recipes(
         ingredient=ingredient,
         active_only=active_only,
     )
-    return [summary_dict(session, recipe) for recipe in recipes]
+
+
+@router.get("/page", response_model=RecipeSummaryPageResponse)
+def list_recipes_page(
+    query: str | None = None,
+    category_id: int | None = Query(default=None, gt=0),
+    tag_id: int | None = Query(default=None, gt=0),
+    favorite: bool | None = None,
+    min_rating: int | None = Query(default=None, ge=1, le=5),
+    ingredient: str | None = None,
+    active_only: bool = True,
+    cursor: str | None = Query(default=None, min_length=1, max_length=2048),
+    limit: int = Query(default=20, ge=1, le=50),
+    current_user: User = Depends(_require_recipes_access),
+    session: Session = Depends(get_db_session),
+) -> RecipeSummaryPageResponse:
+    try:
+        page = page_household_recipes(
+            session,
+            current_user,
+            query=query,
+            category_id=category_id,
+            tag_id=tag_id,
+            favorite=favorite,
+            min_rating=min_rating,
+            ingredient=ingredient,
+            active_only=active_only,
+            cursor=cursor,
+            limit=limit,
+        )
+    except InvalidCursor as exc:
+        raise HTTPException(status_code=422, detail="Invalid cursor.") from exc
+    return RecipeSummaryPageResponse(items=summary_dicts(session, page.rows), next_cursor=page.next_cursor)
 
 
 @router.post("", response_model=RecipeDetailResponse, status_code=status.HTTP_201_CREATED)

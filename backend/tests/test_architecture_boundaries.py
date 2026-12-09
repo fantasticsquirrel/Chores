@@ -101,6 +101,9 @@ def test_homeschool_router_keeps_security_and_transaction_boundaries_while_deleg
 def test_recipe_router_keeps_security_and_transaction_boundaries_while_delegating_domain_logic() -> None:
     recipe_router = (ROOT / "backend/app/api/recipes.py").read_text(encoding="utf-8")
     service_root = ROOT / "backend/app/services/recipes"
+    recipe_transport = (service_root / "public_transport.py").read_text(encoding="utf-8")
+    recipe_target_policy = (service_root / "target_policy.py").read_text(encoding="utf-8")
+    recipe_response_reader = (service_root / "response_reader.py").read_text(encoding="utf-8")
     recipe_services = {
         name: (service_root / f"{name}.py").read_text(encoding="utf-8")
         for name in (
@@ -140,9 +143,12 @@ def test_recipe_router_keeps_security_and_transaction_boundaries_while_delegatin
     assert ".where(Recipe.household_id == actor.household_id)" in recipe_services["backup"]
     assert ".order_by(Recipe.title)" in recipe_services["backup"]
     assert "for recipe_payload in payload.recipes" in recipe_services["backup"]
-    assert 'parsed.scheme not in {"http", "https"}' in recipe_services["importer"]
-    assert "socket.getaddrinfo(" in recipe_services["importer"]
-    assert "ip.is_private" in recipe_services["importer"]
+    assert 'scheme not in {"http", "https"}' in recipe_target_policy
+    assert "socket.getaddrinfo(" in recipe_target_policy
+    assert "connect_numeric" in recipe_target_policy
+    assert "BLOCKED_IPV4_NETWORKS" in recipe_target_policy
+    assert "server_hostname=target.hostname" in recipe_transport
+    assert "MAX_RESPONSE_HEADER_BYTES" in recipe_response_reader
     assert "MAX_RECIPE_IMPORT_BYTES" in recipe_services["importer"]
     assert "RECIPE_IMPORT_TIMEOUT_SECONDS" in recipe_services["importer"]
 

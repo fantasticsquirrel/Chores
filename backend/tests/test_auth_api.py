@@ -107,12 +107,12 @@ def test_login_and_me_flow(tmp_path: Path, monkeypatch) -> None:
 
 def test_login_accepts_legacy_username_identifier(tmp_path: Path, monkeypatch) -> None:
     _configure_test_settings(tmp_path, monkeypatch)
-    user, password = _create_parent_user(email="dad")
+    user, password = _create_parent_user(email="parent-login")
 
     with TestClient(app) as client:
         response = client.post(
             "/chore-api/auth/login",
-            json={"email": " DAD ", "password": password},
+            json={"email": " PARENT-LOGIN ", "password": password},
         )
 
     assert response.status_code == 200
@@ -166,7 +166,7 @@ def test_child_login_uses_parent_email_child_name_and_child_password(tmp_path: P
 
 def test_child_login_accepts_legacy_parent_username(tmp_path: Path, monkeypatch) -> None:
     _configure_test_settings(tmp_path, monkeypatch)
-    parent, _parent_password = _create_parent_user(email="dad")
+    parent, _parent_password = _create_parent_user(email="parent-login")
     child, child_user, child_password = _create_child_user(
         household_id=parent.household_id,
         child_name="Jordan",
@@ -177,7 +177,7 @@ def test_child_login_accepts_legacy_parent_username(tmp_path: Path, monkeypatch)
         response = client.post(
             "/chore-api/auth/child-login",
             json={
-                "parent_email": " DAD ",
+                "parent_email": " PARENT-LOGIN ",
                 "child_name": " jordan ",
                 "password": child_password,
             },

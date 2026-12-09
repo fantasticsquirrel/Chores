@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, timedelta
+from collections.abc import Sequence
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -31,6 +33,13 @@ from app.schemas.workflow import (
 from app.services.chores.eligibility import has_approved_completion_for_occurrence
 from app.services.chores.rotation import is_child_rotation_assignee
 from app.services.chores.scheduling import scheduled_occurrence_for_target
+from app.services.keyset_pagination import InvalidCursor, decode_cursor, encode_cursor
+
+
+@dataclass(frozen=True)
+class SubmissionPage:
+    rows: list[Submission]
+    next_cursor: str | None
 
 
 def approval_occurrence_or_409(
@@ -150,46 +159,98 @@ def serialize_submission_review(
     session: Session,
     submission: Submission,
 ) -> SubmissionReviewResponse:
-    child = session.get(Child, submission.child_id)
-    if child is None:
+    return serialize_submission_reviews(session, [submission])[0]
+
+
+def serialize_submission_reviews(
+    session: Session,
+    submissions: Sequence[Submission],
+) -> list[SubmissionReviewResponse]:
+    if not submissions:
+        return []
+    child_ids = sorted({submission.child_id for submission in submissions})
+    children = {
+        child.id: child
+        for child in session.scalars(select(Child).where(Child.id.in_(child_ids))).all()
+    }
+    missing_child = next(
+        (submission.child_id for submission in submissions if submission.child_id not in children),
+        None,
+    )
+    if missing_child is not None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Child not found for submission.",
         )
 
-    chore_lookup = {
-        chore.id: chore
-        for chore in session.scalars(
-            select(Chore)
-            .join(SubmissionItem, SubmissionItem.chore_id == Chore.id)
-            .where(SubmissionItem.submission_id == submission.id)
-        ).all()
+    submission_ids = [submission.id for submission in submissions]
+    items_by_submission: dict[int, list[SubmissionReviewItemResponse]] = {
+        submission_id: [] for submission_id in submission_ids
     }
-    items = list(
-        session.scalars(
-            select(SubmissionItem).where(
-                SubmissionItem.submission_id == submission.id,
-            )
-        ).all()
-    )
-
-    return SubmissionReviewResponse(
-        id=submission.id,
-        child_id=submission.child_id,
-        child_name=child.name,
-        for_date=submission.for_date,
-        status=submission.status,
-        items=[
+    item_rows = session.execute(
+        select(SubmissionItem, Chore)
+        .join(Chore, Chore.id == SubmissionItem.chore_id)
+        .where(SubmissionItem.submission_id.in_(submission_ids))
+        .order_by(SubmissionItem.submission_id, SubmissionItem.id)
+    ).all()
+    for item, chore in item_rows:
+        items_by_submission[item.submission_id].append(
             SubmissionReviewItemResponse(
                 id=item.id,
                 chore_id=item.chore_id,
-                chore_name=chore_lookup[item.chore_id].name,
-                chore_reward_cents=chore_lookup[item.chore_id].reward_cents,
+                chore_name=chore.name,
+                chore_reward_cents=chore.reward_cents,
                 status=item.status,
             )
-            for item in items
-        ],
+        )
+
+    return [
+        SubmissionReviewResponse(
+            id=submission.id,
+            child_id=submission.child_id,
+            child_name=children[submission.child_id].name,
+            for_date=submission.for_date,
+            status=submission.status,
+            items=items_by_submission[submission.id],
+        )
+        for submission in submissions
+    ]
+
+
+def page_household_submissions(
+    session: Session,
+    household_id: int,
+    *,
+    status_filter: SubmissionStatus | None,
+    cursor: str | None,
+    limit: int,
+) -> SubmissionPage:
+    scope = {
+        "endpoint": "submissions",
+        "household_id": household_id,
+        "status": status_filter.value if status_filter is not None else None,
+    }
+    stmt = select(Submission.id).where(Submission.household_id == household_id)
+    if status_filter is not None:
+        stmt = stmt.where(Submission.status == status_filter)
+    if cursor is not None:
+        key = decode_cursor(cursor, scope=scope, key_length=1)
+        if not isinstance(key[0], int) or key[0] <= 0:
+            raise InvalidCursor("Invalid cursor.")
+        stmt = stmt.where(Submission.id > key[0])
+    keys = list(session.scalars(stmt.order_by(Submission.id.asc()).limit(limit + 1)).all())
+    page_ids = keys[:limit]
+    rows = list(
+        session.scalars(
+            select(Submission)
+            .where(Submission.id.in_(page_ids))
+            .order_by(Submission.id.asc())
+        ).all()
     )
+    next_cursor = None
+    if len(keys) > limit and page_ids:
+        next_cursor = encode_cursor(scope=scope, key=[page_ids[-1]])
+    return SubmissionPage(rows=rows, next_cursor=next_cursor)
 
 
 def derive_submission_status(items: list[SubmissionItem]) -> SubmissionStatus:
@@ -204,4 +265,6 @@ __all__ = [
     "derive_submission_status",
     "record_approved_occurrence",
     "serialize_submission_review",
+    "serialize_submission_reviews",
+    "page_household_submissions",
 ]
