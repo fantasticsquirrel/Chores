@@ -7,6 +7,7 @@ import {
   jest,
 } from "@jest/globals";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -230,6 +231,9 @@ function mount() {
 }
 async function open() {
   mount();
+  await act(async () => {
+    await Promise.resolve();
+  });
   fireEvent.press(await screen.findByRole("button", { name: "People" }));
   fireEvent.press(
     await screen.findByLabelText("Open Ada (#3)", {}, { timeout: 5000 }),

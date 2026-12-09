@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -195,13 +196,15 @@ describe("Homeschool page", () => {
         active: true,
       });
 
-    render(
-      <MemoryRouter initialEntries={["/homeschool"]}>
-        <App />
-      </MemoryRouter>,
-    );
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={["/homeschool"]}>
+          <App />
+        </MemoryRouter>,
+      );
+    });
 
-    await screen.findByText("Children: Maya");
+    expect(screen.getByText("Children: Maya")).toBeVisible();
 
     const semesterPanel = screen
       .getByRole("heading", { name: "Create Semester" })
@@ -219,20 +222,21 @@ describe("Homeschool page", () => {
       within(semesterPanel as HTMLElement).getByLabelText("End Date"),
       { target: { value: "2027-05-20" } },
     );
-    fireEvent.click(
-      within(semesterPanel as HTMLElement).getByRole("button", {
-        name: "Create Semester",
-      }),
-    );
+    await act(async () => {
+      fireEvent.click(
+        within(semesterPanel as HTMLElement).getByRole("button", {
+          name: "Create Semester",
+        }),
+      );
+    });
 
-    await waitFor(() =>
-      expect(createSemesterSpy).toHaveBeenCalledWith({
-        household_id: 1,
-        name: "Spring 2027",
-        start_date: "2027-01-10",
-        end_date: "2027-05-20",
-      }),
-    );
+    expect(createSemesterSpy).toHaveBeenCalledWith({
+      household_id: 1,
+      name: "Spring 2027",
+      start_date: "2027-01-10",
+      end_date: "2027-05-20",
+    });
+    expect(screen.getByText("Created semester Spring 2027.")).toBeVisible();
 
     const subjectPanel = screen
       .getByRole("heading", { name: "Create Subject" })
@@ -246,19 +250,20 @@ describe("Homeschool page", () => {
       within(subjectPanel as HTMLElement).getByLabelText("Color"),
       { target: { value: "#3b82f6" } },
     );
-    fireEvent.click(
-      within(subjectPanel as HTMLElement).getByRole("button", {
-        name: "Create Subject",
-      }),
-    );
+    await act(async () => {
+      fireEvent.click(
+        within(subjectPanel as HTMLElement).getByRole("button", {
+          name: "Create Subject",
+        }),
+      );
+    });
 
-    await waitFor(() =>
-      expect(createSubjectSpy).toHaveBeenCalledWith({
-        household_id: 1,
-        name: "Reading",
-        color: "#3b82f6",
-      }),
-    );
+    expect(createSubjectSpy).toHaveBeenCalledWith({
+      household_id: 1,
+      name: "Reading",
+      color: "#3b82f6",
+    });
+    expect(screen.getByText("Created subject Reading.")).toBeVisible();
   });
 
   it("suggests an unused color and marks named colors already used by this household", async () => {
@@ -272,7 +277,11 @@ describe("Homeschool page", () => {
 
     const subjectPanel = (await screen.findByRole("heading", { name: "Create Subject" })).closest("article");
     expect(subjectPanel).not.toBeNull();
-    expect(within(subjectPanel as HTMLElement).getByRole("button", { name: "Sapphire (used)" })).toBeDisabled();
+    expect(
+      await within(subjectPanel as HTMLElement).findByRole("button", {
+        name: "Sapphire (used)",
+      }),
+    ).toBeDisabled();
     expect(within(subjectPanel as HTMLElement).getByRole("button", { name: "Emerald (used)" })).toBeDisabled();
     expect(within(subjectPanel as HTMLElement).getByRole("button", { name: "Violet" })).toHaveAttribute("aria-pressed", "true");
     expect(within(subjectPanel as HTMLElement).getByLabelText("Color")).toHaveValue(subjectColors[2].value);
@@ -380,59 +389,66 @@ describe("Homeschool page", () => {
       .spyOn(apiClient, "upsertHomeschoolAttendance")
       .mockResolvedValue({
         ...attendanceRecords[0],
+        id: 31,
         date: "2026-09-02",
         comment: "Decimals",
       });
 
-    render(
-      <MemoryRouter initialEntries={["/homeschool"]}>
-        <App />
-      </MemoryRouter>,
-    );
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={["/homeschool"]}>
+          <App />
+        </MemoryRouter>,
+      );
+    });
 
+    const calendarHeading = screen.getByRole("heading", {
+      name: "Attendance Calendar",
+    });
+    const calendar = calendarHeading.closest("article");
+    expect(calendar).not.toBeNull();
     expect(
-      await screen.findByText("Tap or click a date to record attendance."),
+      within(calendar as HTMLElement).getByText(
+        "Tap or click a date to record attendance.",
+      ),
     ).toBeVisible();
     fireEvent.click(
-      screen.getByRole("button", {
+      within(calendar as HTMLElement).getByRole("button", {
         name: "2026-09-02, no attendance recorded",
       }),
     );
 
-    const editorHeading = screen.getByRole("heading", {
+    const editor = screen.getByRole("dialog");
+    const editorHeading = within(editor).getByRole("heading", {
       name: "Attendance",
     });
     expect(editorHeading).toBeVisible();
-    const editor = editorHeading.closest("dialog");
-    expect(editor).not.toBeNull();
-    fireEvent.click(within(editor as HTMLElement).getByLabelText("Select Math"));
-    fireEvent.change(within(editor as HTMLElement).getByLabelText("Math notes"), {
+    fireEvent.click(within(editor).getByLabelText("Select Math"));
+    fireEvent.change(within(editor).getByLabelText("Math notes"), {
       target: { value: "Decimals" },
     });
-    fireEvent.click(
-      within(editor as HTMLElement).getByRole("button", {
-        name: "Save",
-      }),
-    );
-
-    await waitFor(() =>
-      expect(attendanceSpy).toHaveBeenCalledWith({
-        household_id: 1,
-        child_id: 1,
-        subject_id: 20,
-        date: "2026-09-02",
-        present: true,
-        comment: "Decimals",
-      }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("heading", {
-          name: "Attendance",
+    await act(async () => {
+      fireEvent.click(
+        within(editor).getByRole("button", {
+          name: "Save",
         }),
-      ).not.toBeInTheDocument(),
-      { timeout: 4000 },
-    );
+      );
+    });
+
+    expect(attendanceSpy).toHaveBeenCalledWith({
+      household_id: 1,
+      child_id: 1,
+      subject_id: 20,
+      date: "2026-09-02",
+      present: true,
+      comment: "Decimals",
+    });
+    expect(
+      within(editor).getByText("Attendance saved. Closing shortly…"),
+    ).toBeVisible();
+    await waitFor(() => expect(editor).not.toBeInTheDocument(), {
+      timeout: 4000,
+    });
   });
 
   it("cancels the calendar day editor and disables date actions without a child", async () => {
@@ -594,7 +610,11 @@ describe("Homeschool page", () => {
     );
 
     await screen.findByText("Children: Maya");
-    fireEvent.click(screen.getByText("Attendance log (1)"));
+    const attendanceLogSummary = await screen.findByText("Attendance log (1)");
+    const attendanceLog = attendanceLogSummary.closest("details");
+    expect(attendanceLog).not.toHaveAttribute("open");
+    fireEvent.click(attendanceLogSummary);
+    expect(attendanceLog).toHaveAttribute("open");
     const attendanceEntries = await screen.findByRole("list", {
       name: "Attendance entries",
     });

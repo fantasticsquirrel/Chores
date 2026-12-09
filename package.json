@@ -12,26 +12,29 @@
   ],
   "overrides": {
     "@expo/cli": {
-      "glob": "14.0.2",
-      "node-forge": "1.4.2",
+      "glob": "14.0.9",
+      "node-forge": "1.4.4",
       "zod": "4.6.7"
     },
     "@expo/code-signing-certificates": {
-      "node-forge": "1.4.2"
+      "node-forge": "1.4.4"
     },
     "@expo/config": {
       "deepmerge": "4.3.1",
-      "glob": "14.0.2"
+      "glob": "14.0.9"
     },
     "@expo/config-plugins": {
-      "glob": "14.0.2"
+      "glob": "14.0.9"
     },
     "@expo/fingerprint": {
-      "glob": "14.0.2",
-      "minimatch": "11.0.1"
+      "glob": "14.0.9",
+      "minimatch": "11.0.12"
     },
     "@expo/metro-config": {
-      "glob": "14.0.2"
+      "glob": "14.0.9"
+    },
+    "@jest/reporters": {
+      "glob": "14.0.9"
     },
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "4.3.2"
@@ -39,9 +42,15 @@
     "babel-plugin-istanbul": {
       "test-exclude": {
         ".": "8.0.0",
-        "glob": "14.0.2",
-        "minimatch": "11.0.1"
+        "glob": "14.0.9",
+        "minimatch": "11.0.12"
       }
+    },
+    "jest-config": {
+      "glob": "14.0.9"
+    },
+    "jest-runtime": {
+      "glob": "14.0.9"
     },
     "metro": "0.84.5",
     "metro-config": "0.84.5",
@@ -73,7 +82,7 @@
     "mobile:eas:whoami": "npm run eas:whoami --workspace mobile"
   },
   "devDependencies": {
-    "vite": "^6.4.3",
-    "vitest": "^4.1.8"
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
   }
 }

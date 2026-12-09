@@ -34,6 +34,9 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
 
+      - name: Validate installed dependency tree
+        run: npm ls --all > "$TMPDIR/npm-ls-all.txt"
+
       - name: Architecture hotspot report
         run: npm run architecture:report
 
@@ -80,6 +83,15 @@ jobs:
 
       - name: Dependency-audit exception contract tests
         run: node --test scripts/*.test.mjs
+
+      - name: Full dependency audit
+        run: npm audit --audit-level=low
+
+      - name: Frontend raw production dependency audit
+        run: npm audit --workspace frontend --omit=dev --audit-level=low
+
+      - name: Mobile raw production dependency audit
+        run: npm audit --workspace mobile --omit=dev --audit-level=low
 
       - name: Frontend runtime dependency audit
         run: npm audit --workspace frontend --omit=dev --audit-level=high

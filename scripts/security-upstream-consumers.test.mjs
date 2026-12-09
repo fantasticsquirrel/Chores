@@ -18,24 +18,33 @@ const require = createRequire(import.meta.url);
 const scratch = mkdtempSync(join(tmpdir(), 'family-secure-upstreams-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-const cliRoot = resolve('mobile/node_modules/expo/node_modules/@expo/cli');
-const configRoot = resolve('node_modules/@expo/config');
-const fingerprintRoot = resolve('node_modules/@expo/fingerprint');
+const mobileRequire = createRequire(resolve('mobile/package.json'));
+const expoPackageJson = mobileRequire.resolve('expo/package.json');
+const expoRoot = resolve(expoPackageJson, '..');
+const expoRequire = createRequire(expoPackageJson);
+const cliPackageJson = expoRequire.resolve('@expo/cli/package.json');
+const cliRoot = resolve(cliPackageJson, '..');
+const configPackageJson = expoRequire.resolve('@expo/config/package.json');
+const fingerprintPackageJson = expoRequire.resolve('@expo/fingerprint/package.json');
+const configPluginsPackageJson = expoRequire.resolve('@expo/config-plugins/package.json');
+const metroConfigPackageJson = expoRequire.resolve('@expo/metro-config/package.json');
 const testExcludeRoot = resolve('node_modules/test-exclude');
-const cliRequire = createRequire(join(cliRoot, 'package.json'));
-const configRequire = createRequire(join(configRoot, 'package.json'));
-const fingerprintRequire = createRequire(join(fingerprintRoot, 'package.json'));
+const cliRequire = createRequire(cliPackageJson);
+const configRequire = createRequire(configPackageJson);
+const fingerprintRequire = createRequire(fingerprintPackageJson);
+const configPluginsRequire = createRequire(configPluginsPackageJson);
+const metroConfigRequire = createRequire(metroConfigPackageJson);
 const testExcludeRequire = createRequire(join(testExcludeRoot, 'package.json'));
 
 test('installed override consumers resolve only exact integrity-pinned artifacts', () => {
   const evidence = verifyInstalledSecureArtifacts();
-  assert.equal(evidence.length, 13);
+  assert.equal(evidence.length, 16);
 });
 
-test('node-forge 1.4.2 preserves Expo certificate signing through the real consumer', () => {
+test('node-forge 1.4.4 preserves Expo certificate signing through the real consumer', () => {
   const forge = cliRequire('node-forge');
-  const certificates = require('@expo/code-signing-certificates');
-  assert.equal(cliRequire('node-forge/package.json').version, '1.4.2');
+  const certificates = cliRequire('@expo/code-signing-certificates');
+  assert.equal(cliRequire('node-forge/package.json').version, '1.4.4');
   const keyPair = forge.pki.rsa.generateKeyPair({ bits: 512, e: 65537 });
   const pem = certificates.convertKeyPairToPEM(keyPair);
   const restored = certificates.convertKeyPairPEMToKeyPair(pem);
@@ -94,6 +103,30 @@ test('upstream node-forge rejects invalid GCM tags, malformed OIDs, and negative
   assert.equal(inverse, '0');
 });
 
+test('node-forge 1.4.4 preserves normal Ed25519 and AES-GCM API behavior', () => {
+  const forge = cliRequire('node-forge');
+  const message = Buffer.from('Family Manager artifact admission');
+  const keyPair = forge.pki.ed25519.generateKeyPair();
+  const signature = forge.pki.ed25519.sign({ message, privateKey: keyPair.privateKey });
+  assert.equal(
+    forge.pki.ed25519.verify({ message, signature, publicKey: keyPair.publicKey }),
+    true,
+  );
+
+  const key = forge.random.getBytesSync(16);
+  const iv = forge.random.getBytesSync(12);
+  const cipher = forge.cipher.createCipher('AES-GCM', key);
+  cipher.start({ iv });
+  cipher.update(forge.util.createBuffer('round trip'));
+  assert.equal(cipher.finish(), true);
+  const encrypted = cipher.output.getBytes();
+  const decipher = forge.cipher.createDecipher('AES-GCM', key);
+  decipher.start({ iv, tag: cipher.mode.tag.getBytes() });
+  decipher.update(forge.util.createBuffer(encrypted));
+  assert.equal(decipher.finish(), true);
+  assert.equal(decipher.output.toString(), 'round trip');
+});
+
 test('Expo CLI Zod schemas retain valid parsing and strict rejection under Zod 4', () => {
   assert.equal(cliRequire('zod/package.json').version, '4.6.7');
   const { PluginSchema, DevToolsPluginOutputSchema } = require(join(
@@ -122,7 +155,7 @@ test('Expo CLI Zod schemas retain valid parsing and strict rejection under Zod 4
 });
 
 test('glob 14 preserves the APIs consumed by Expo CLI, config plugins, and Metro', async () => {
-  assert.equal(cliRequire('glob/package.json').version, '14.0.2');
+  assert.equal(cliRequire('glob/package.json').version, '14.0.9');
   const root = join(scratch, 'glob-consumers');
   mkdirSync(join(root, 'packages/one'), { recursive: true });
   mkdirSync(join(root, 'packages/two'), { recursive: true });
@@ -137,13 +170,10 @@ test('glob 14 preserves the APIs consumed by Expo CLI, config plugins, and Metro
   assert.deepEqual(await cliGlob.everyMatchAsync('**/*.txt', { cwd: root }), ['one.txt']);
   assert.deepEqual(await cliGlob.anyMatchAsync('**/*.md', { cwd: root }), ['two.md']);
 
-  const iosPaths = require('@expo/config-plugins/build/ios/Paths');
+  const iosPaths = configPluginsRequire('@expo/config-plugins/build/ios/Paths');
   assert.deepEqual(iosPaths.getAllXcodeProjectPaths(root), [join(root, 'ios/Demo.xcodeproj')]);
 
-  const { globAllPackageJsonPaths } = require(join(
-    resolve('mobile/node_modules/@expo/metro-config'),
-    'build/getWatchFolders.js',
-  ));
+  const { globAllPackageJsonPaths } = metroConfigRequire('./build/getWatchFolders.js');
   assert.deepEqual(
     globAllPackageJsonPaths(root, ['packages/*']).sort(),
     [join(root, 'packages/one/package.json'), join(root, 'packages/two/package.json')],
@@ -156,7 +186,7 @@ test('@expo/config detects a bare project through its shipped glob sync call', (
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'bare-fixture', private: true }));
   writeFileSync(join(root, 'android/app/build.gradle'), 'android { namespace "com.example.fixture" }');
 
-  const config = require('@expo/config');
+  const config = configRequire('@expo/config');
   assert.equal(config.getDefaultTarget(root, { sdkVersion: 'UNVERSIONED' }), 'bare');
 });
 
@@ -167,9 +197,9 @@ test('@expo/fingerprint discovers nested .gitignore files through its shipped gl
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'fingerprint-fixture', private: true }));
   writeFileSync(join(root, 'android/app/build.gradle'), 'android {}');
   writeFileSync(join(root, 'android/.gitignore'), 'app/build.gradle\n');
-  symlinkSync(resolve('mobile/node_modules/expo'), join(root, 'node_modules/expo'));
+  symlinkSync(expoRoot, join(root, 'node_modules/expo'));
 
-  const workflow = require(join(fingerprintRoot, 'build/ProjectWorkflow.js'));
+  const workflow = fingerprintRequire('./build/ProjectWorkflow.js');
   const previousCwd = process.cwd();
   process.chdir(root);
   try {
@@ -188,7 +218,7 @@ test('config-plugin Android extglob discovers Java and Kotlin project files', as
   writeFileSync(join(packageRoot, 'MainApplication.kt'), 'package com.example.fixture');
   writeFileSync(join(packageRoot, 'MainActivity.java'), 'package com.example.fixture;');
 
-  const paths = require('@expo/config-plugins/build/android/Paths');
+  const paths = configPluginsRequire('@expo/config-plugins/build/android/Paths');
   assert.equal((await paths.getMainApplicationAsync(root)).path, join(packageRoot, 'MainApplication.kt'));
   assert.equal((await paths.getMainActivityAsync(root)).path, join(packageRoot, 'MainActivity.java'));
 });
@@ -239,8 +269,8 @@ test('source-verified deepmerge 4.3.1 preserves Expo config merge behavior and b
 });
 
 test('minimatch 11 preserves Expo fingerprint matching and bounds malicious preprocessing', () => {
-  assert.equal(fingerprintRequire('minimatch/package.json').version, '11.0.1');
-  const paths = require('@expo/fingerprint/build/utils/Path');
+  assert.equal(fingerprintRequire('minimatch/package.json').version, '11.0.12');
+  const paths = fingerprintRequire('@expo/fingerprint/build/utils/Path');
   const matchers = paths.buildPathMatchObjects(['**/node_modules/**', '!packages/kept/**']);
   assert.equal(paths.isIgnoredPathWithMatchObjects('apps/mobile/node_modules/pkg/index.js', matchers), true);
   assert.equal(paths.isIgnoredPathWithMatchObjects('packages/kept/index.js', matchers), false);
@@ -256,8 +286,8 @@ test('minimatch 11 preserves Expo fingerprint matching and bounds malicious prep
 
 test('test-exclude 8 preserves Babel Istanbul include/exclude and glob semantics', async () => {
   assert.equal(require('test-exclude/package.json').version, '8.0.0');
-  assert.equal(testExcludeRequire('glob/package.json').version, '14.0.2');
-  assert.equal(testExcludeRequire('minimatch/package.json').version, '11.0.1');
+  assert.equal(testExcludeRequire('glob/package.json').version, '14.0.9');
+  assert.equal(testExcludeRequire('minimatch/package.json').version, '11.0.12');
   const TestExclude = require('test-exclude');
   const root = join(scratch, 'test-exclude');
   mkdirSync(join(root, 'src'), { recursive: true });

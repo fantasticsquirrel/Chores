@@ -11,13 +11,24 @@ import App from "./App";
 import { ApiClientError, apiClient } from "./api";
 
 const allModules = [
-  { key: "chores" as const, name: "Chores", description: "Chores module" },
+  {
+    key: "chores" as const,
+    name: "Chores",
+    description: "Chores module",
+    can_manage: true,
+  },
   {
     key: "homeschool" as const,
     name: "Homeschool",
     description: "Homeschool module",
+    can_manage: true,
   },
-  { key: "admin" as const, name: "Admin", description: "Admin module" },
+  {
+    key: "admin" as const,
+    name: "Admin",
+    description: "Admin module",
+    can_manage: true,
+  },
 ];
 
 const householdModules = [
@@ -155,7 +166,7 @@ describe("Admin dashboard module access", () => {
       screen.getByText(/These controls affect everyone in the household/i),
     ).toBeVisible();
     expect(
-      screen.getByRole("switch", { name: "Chores household module" }),
+      await screen.findByRole("switch", { name: "Chores household module" }),
     ).toHaveAttribute("aria-checked", "true");
     expect(
       screen.getByRole("switch", { name: "Homeschool household module" }),
@@ -386,11 +397,13 @@ describe("Admin dashboard module access", () => {
         role: "PARENT",
       }),
     );
-    expect(
-      await screen.findByText(
-        "Created parent login for second.parent@example.com.",
-      ),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Created parent login for second.parent@example.com.",
+        ),
+      ).toBeVisible(),
+    );
     expect(screen.getByText("second.parent@example.com")).toBeVisible();
   });
 

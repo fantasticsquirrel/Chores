@@ -23,7 +23,7 @@ export interface FamilyTreeDialogProps {
   description?: string;
   children: ReactNode;
   onRequestClose: (reason: FamilyTreeDialogCloseReason) => void;
-  initialFocusRef?: RefObject<HTMLElement>;
+  initialFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /** Controlled portal. Every dismissal requests caller policy; none changes open. */

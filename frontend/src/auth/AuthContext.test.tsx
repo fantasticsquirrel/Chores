@@ -1,4 +1,4 @@
-import { StrictMode, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -359,13 +359,13 @@ describe("fail-closed browser authentication", () => {
       ]),
     );
     const { result } = renderHook(useAuth, {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <StrictMode>
-          <AuthProvider>{children}</AuthProvider>
-        </StrictMode>
-      ),
+      wrapper,
+      reactStrictMode: true,
     });
 
+    await waitFor(() =>
+      expect(apiClient.getCurrentSession).toHaveBeenCalledTimes(2),
+    );
     await waitFor(() => expect(result.current.user?.id).toBe(2));
     await act(async () => obsolete.resolve(session(1)));
     expect(result.current.user?.id).toBe(2);
