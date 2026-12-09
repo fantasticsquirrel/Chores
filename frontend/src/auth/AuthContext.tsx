@@ -2,14 +2,20 @@ import type { ReactElement, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { apiClient, type AuthSessionResponse, type AuthUser } from "../api";
+import { isUnauthorizedError } from "../lib/errors";
 import { familyModules } from "../modules/registry";
 import { AuthContext, type AuthContextValue, type AuthStatus } from "./context";
-
-const FAMILY_TREE_KEY = "family-tree";
 
 type AuthProviderProps = {
   children: ReactNode;
 };
+
+type ModuleAccess = {
+  moduleKeys: string[];
+  manageableModuleKeys: string[];
+};
+
+type ModulesResponse = Awaited<ReturnType<typeof apiClient.getMyModules>>;
 
 export function AuthProvider({ children }: AuthProviderProps): ReactElement {
   const [status, setStatus] = useState<AuthStatus>("loading");
@@ -18,128 +24,177 @@ export function AuthProvider({ children }: AuthProviderProps): ReactElement {
   const [manageableModuleKeys, setManageableModuleKeys] = useState<string[]>(
     [],
   );
-  // Every session replacement/clear invalidates all work owned by its predecessor.
-  // Within a session, only the newest discovery may publish access (or denial).
+  const [sessionVersion, setSessionVersion] = useState(0);
+
+  // Session generation owns identity and access. Discovery generation orders
+  // concurrent checks within that one session.
   const generations = useRef({ session: 0, discovery: 0 });
-  const currentUser = useRef<AuthUser | null>(null);
+  const candidateUser = useRef<AuthUser | null>(null);
+  const verifiedUser = useRef<AuthUser | null>(null);
+
+  const clearPublishedAccess = useCallback((nextStatus: AuthStatus): void => {
+    verifiedUser.current = null;
+    setUser(null);
+    setModuleKeys([]);
+    setManageableModuleKeys([]);
+    setStatus(nextStatus);
+  }, []);
+
+  const publishAnonymous = useCallback((): void => {
+    candidateUser.current = null;
+    clearPublishedAccess("anonymous");
+  }, [clearPublishedAccess]);
+
+  const discoverForSession = useCallback(
+    async (
+      sessionOwner: number,
+      sessionUser: AuthUser,
+      clearWhilePending: boolean,
+    ): Promise<void> => {
+      const discoveryOwner = ++generations.current.discovery;
+      const ownsDiscovery = () =>
+        sessionOwner === generations.current.session &&
+        discoveryOwner === generations.current.discovery;
+
+      if (clearWhilePending) {
+        clearPublishedAccess("loading");
+      }
+
+      try {
+        const response = await apiClient.getMyModules();
+        if (!ownsDiscovery()) {
+          return;
+        }
+
+        const access = getDiscoveredModuleAccess(sessionUser, response);
+        candidateUser.current = sessionUser;
+        verifiedUser.current = sessionUser;
+        setUser(sessionUser);
+        setModuleKeys(access.moduleKeys);
+        setManageableModuleKeys(access.manageableModuleKeys);
+        setStatus("authenticated");
+      } catch (error: unknown) {
+        if (!ownsDiscovery()) {
+          return;
+        }
+
+        if (isUnauthorizedError(error)) {
+          publishAnonymous();
+        } else {
+          // Retain the unexposed candidate only so a retry can repeat discovery
+          // for the same server-authenticated session.
+          candidateUser.current = sessionUser;
+          clearPublishedAccess("error");
+        }
+        throw error;
+      }
+    },
+    [clearPublishedAccess, publishAnonymous],
+  );
+
+  const bootstrapSession = useCallback(async (): Promise<void> => {
+    const owner = ++generations.current.session;
+    ++generations.current.discovery;
+    candidateUser.current = null;
+    setSessionVersion(owner);
+    clearPublishedAccess("loading");
+
+    let session: AuthSessionResponse;
+    try {
+      session = await apiClient.getCurrentSession();
+    } catch (error: unknown) {
+      if (owner !== generations.current.session) {
+        return;
+      }
+      if (isUnauthorizedError(error)) {
+        publishAnonymous();
+      } else {
+        clearPublishedAccess("error");
+      }
+      return;
+    }
+
+    if (owner !== generations.current.session) {
+      return;
+    }
+    candidateUser.current = session.user;
+    try {
+      await discoverForSession(owner, session.user, true);
+    } catch {
+      // Discovery publishes its retryable fail-closed state.
+    }
+  }, [clearPublishedAccess, discoverForSession, publishAnonymous]);
 
   useEffect(() => {
+    void bootstrapSession();
     const ownership = generations.current;
-    const owner = ownership.session;
-
-    void apiClient
-      .getCurrentSession()
-      .then(async (session) => {
-        if (owner !== generations.current.session) {
-          return;
-        }
-        const discovery = ++generations.current.discovery;
-        const loadedModules = await loadModuleAccess(session.user);
-        if (
-          owner !== generations.current.session ||
-          discovery !== generations.current.discovery
-        ) {
-          return;
-        }
-
-        currentUser.current = session.user;
-        setUser(session.user);
-        setModuleKeys(loadedModules.moduleKeys);
-        setManageableModuleKeys(loadedModules.manageableModuleKeys);
-        setStatus("authenticated");
-      })
-      .catch(() => {
-        if (owner !== generations.current.session) {
-          return;
-        }
-
-        currentUser.current = null;
-        setUser(null);
-        setModuleKeys([]);
-        setManageableModuleKeys([]);
-        setStatus("anonymous");
-      });
-
     return () => {
       ++ownership.session;
       ++ownership.discovery;
     };
-  }, []);
+  }, [bootstrapSession]);
 
   const setAuthenticatedSession = useCallback(
     (session: AuthSessionResponse): void => {
       const owner = ++generations.current.session;
-      const discovery = ++generations.current.discovery;
-      const fallback = getFallbackModuleKeys(session.user);
-      currentUser.current = session.user;
-      setUser(session.user);
-      setModuleKeys(fallback);
-      setManageableModuleKeys(fallback);
-      setStatus("authenticated");
-
-      void loadModuleAccess(session.user).then((loaded) => {
-        if (
-          owner !== generations.current.session ||
-          discovery !== generations.current.discovery
-        ) {
-          return;
-        }
-        setModuleKeys(loaded.moduleKeys);
-        setManageableModuleKeys(loaded.manageableModuleKeys);
-      });
+      ++generations.current.discovery;
+      candidateUser.current = session.user;
+      setSessionVersion(owner);
+      clearPublishedAccess("loading");
+      void discoverForSession(owner, session.user, true).catch(() => undefined);
     },
-    [],
+    [clearPublishedAccess, discoverForSession],
   );
 
   const clearSession = useCallback((): void => {
-    ++generations.current.session;
-    ++generations.current.discovery;
-    currentUser.current = null;
-    setUser(null);
-    setModuleKeys([]);
-    setManageableModuleKeys([]);
-    setStatus("anonymous");
-  }, []);
-
-  const logout = useCallback(async (): Promise<void> => {
-    // Invalidate pending work immediately, not only when logout completes.
     const owner = ++generations.current.session;
     ++generations.current.discovery;
-    await apiClient.logout();
-    if (owner === generations.current.session) {
-      clearSession();
-    }
-  }, [clearSession]);
+    candidateUser.current = null;
+    setSessionVersion(owner);
+    publishAnonymous();
+  }, [publishAnonymous]);
 
-  const refreshModuleAccess = useCallback(async (): Promise<void> => {
-    if (user === null || currentUser.current !== user) {
-      return;
-    }
-    const owner = generations.current.session;
-    const discovery = ++generations.current.discovery;
-    const ownsDiscovery = () =>
-      owner === generations.current.session &&
-      discovery === generations.current.discovery;
+  const logout = useCallback(async (): Promise<void> => {
+    const owner = ++generations.current.session;
+    ++generations.current.discovery;
+    candidateUser.current = null;
+    setSessionVersion(owner);
+    clearPublishedAccess("loading");
+
     try {
-      const response = await apiClient.getMyModules();
-      if (!ownsDiscovery()) {
+      await apiClient.logout();
+    } catch (error: unknown) {
+      if (owner !== generations.current.session) {
         return;
       }
-      const loaded = getDiscoveredModuleAccess(user, response);
-      setModuleKeys(loaded.moduleKeys);
-      setManageableModuleKeys(loaded.manageableModuleKeys);
-    } catch (error: unknown) {
-      if (ownsDiscovery()) {
-        // Preserve legacy modules, but never present failed genealogy discovery
-        // as authoritative. Keep rejection observable so callers can show retry.
-        setModuleKeys((keys) => keys.filter((key) => key !== FAMILY_TREE_KEY));
-        setManageableModuleKeys((keys) =>
-          keys.filter((key) => key !== FAMILY_TREE_KEY),
-        );
-      }
+      clearPublishedAccess("error");
       throw error;
     }
-  }, [user]);
+
+    if (owner === generations.current.session) {
+      publishAnonymous();
+    }
+  }, [clearPublishedAccess, publishAnonymous]);
+
+  const refreshModuleAccess = useCallback(async (): Promise<void> => {
+    const owner = sessionVersion;
+    if (owner !== generations.current.session) {
+      return;
+    }
+
+    if (user !== null && verifiedUser.current === user) {
+      await discoverForSession(owner, user, false);
+      return;
+    }
+
+    const candidate = candidateUser.current;
+    if (candidate !== null) {
+      await discoverForSession(owner, candidate, true);
+      return;
+    }
+
+    await bootstrapSession();
+  }, [bootstrapSession, discoverForSession, sessionVersion, user]);
 
   const contextValue = useMemo<AuthContextValue>(
     () => ({
@@ -169,50 +224,22 @@ export function AuthProvider({ children }: AuthProviderProps): ReactElement {
   );
 }
 
-function getFallbackModuleKeys(user: AuthUser): string[] {
-  return familyModules
-    .filter(
-      (module) =>
-        module.key !== FAMILY_TREE_KEY && module.roles.includes(user.role),
-    )
-    .map((module) => module.key);
-}
-
-type ModuleAccess = {
-  moduleKeys: string[];
-  manageableModuleKeys: string[];
-};
-
-type ModulesResponse = Awaited<ReturnType<typeof apiClient.getMyModules>>;
-
 function getDiscoveredModuleAccess(
   user: AuthUser,
   response: ModulesResponse,
 ): ModuleAccess {
-  const modules = response.modules.filter(
-    (module) =>
-      module.key !== FAMILY_TREE_KEY ||
-      user.role === "PARENT" ||
-      user.role === "PARENT_ADMIN",
+  const modules = response.modules.filter((module) =>
+    familyModules.some(
+      (registered) =>
+        registered.key === module.key &&
+        (registered.roles.includes(user.role) ||
+          (registered.key === "chores" && user.role === "CHILD")),
+    ),
   );
   return {
     moduleKeys: modules.map((module) => module.key),
     manageableModuleKeys: modules
-      .filter((module) =>
-        module.key === FAMILY_TREE_KEY
-          ? module.can_manage === true
-          : module.can_manage !== false,
-      )
+      .filter((module) => module.can_manage === true)
       .map((module) => module.key),
   };
-}
-
-async function loadModuleAccess(user: AuthUser): Promise<ModuleAccess> {
-  try {
-    const response = await apiClient.getMyModules();
-    return getDiscoveredModuleAccess(user, response);
-  } catch {
-    const fallback = getFallbackModuleKeys(user);
-    return { moduleKeys: fallback, manageableModuleKeys: fallback };
-  }
 }

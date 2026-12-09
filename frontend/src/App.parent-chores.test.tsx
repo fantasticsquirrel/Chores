@@ -68,8 +68,8 @@ describe("Parent chores page", () => {
 
   it("loads chores, children, and the parent chore workspace", async () => {
     const listChoresSpy = vi
-      .spyOn(apiClient, "listChores")
-      .mockResolvedValue([buildChore()]);
+      .spyOn(apiClient, "listChoresPage")
+      .mockResolvedValue({ items: [buildChore()], next_cursor: null });
     vi.spyOn(apiClient, "listChildren").mockResolvedValue(children);
     vi.spyOn(apiClient, "listEligibleChores").mockResolvedValue([]);
 
@@ -95,6 +95,8 @@ describe("Parent chores page", () => {
     expect(listChoresSpy).toHaveBeenCalledWith({
       household_id: 1,
       active_only: false,
+      limit: 20,
+      cursor: undefined,
     });
   });
 
@@ -105,9 +107,9 @@ describe("Parent chores page", () => {
       reward_cents: 0,
       reward_dollars: 0,
     });
-    vi.spyOn(apiClient, "listChores")
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([createdChore]);
+    vi.spyOn(apiClient, "listChoresPage")
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+      .mockResolvedValueOnce({ items: [createdChore], next_cursor: null });
     vi.spyOn(apiClient, "listChildren").mockResolvedValue(children);
     vi.spyOn(apiClient, "listEligibleChores").mockResolvedValue([]);
     const createChoreSpy = vi
@@ -156,9 +158,9 @@ describe("Parent chores page", () => {
 
   it("updates an existing child chore with its reward", async () => {
     const updatedChore = buildChore({ name: "Fold towels" });
-    vi.spyOn(apiClient, "listChores")
-      .mockResolvedValueOnce([buildChore()])
-      .mockResolvedValueOnce([updatedChore]);
+    vi.spyOn(apiClient, "listChoresPage")
+      .mockResolvedValueOnce({ items: [buildChore()], next_cursor: null })
+      .mockResolvedValueOnce({ items: [updatedChore], next_cursor: null });
     vi.spyOn(apiClient, "listChildren").mockResolvedValue(children);
     vi.spyOn(apiClient, "listEligibleChores").mockResolvedValue([]);
     const updateChoreSpy = vi
@@ -202,7 +204,10 @@ describe("Parent chores page", () => {
 
   it("quick-submits one child chore from the daily board", async () => {
     const eligibleChore = buildEligibleChore();
-    vi.spyOn(apiClient, "listChores").mockResolvedValue([]);
+    vi.spyOn(apiClient, "listChoresPage").mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    });
     vi.spyOn(apiClient, "listChildren").mockResolvedValue(children);
     vi.spyOn(apiClient, "listEligibleChores").mockImplementation(
       async (params) => (params.child_id === 11 ? [eligibleChore] : []),
@@ -241,7 +246,10 @@ describe("Parent chores page", () => {
 
   it("submits selected chores for the selected child", async () => {
     const eligibleChore = buildEligibleChore();
-    vi.spyOn(apiClient, "listChores").mockResolvedValue([]);
+    vi.spyOn(apiClient, "listChoresPage").mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    });
     vi.spyOn(apiClient, "listChildren").mockResolvedValue(children);
     vi.spyOn(apiClient, "listEligibleChores").mockImplementation(
       async (params) => (params.child_id === 11 ? [eligibleChore] : []),
@@ -283,11 +291,17 @@ describe("Parent chores page", () => {
   });
 
   it("archives a chore after confirmation and refreshes", async () => {
-    vi.spyOn(apiClient, "listChores")
-      .mockResolvedValueOnce([buildChore()])
-      .mockResolvedValueOnce([
-        buildChore({ archived_at: "2026-02-24T00:00:00Z", is_active: false }),
-      ]);
+    vi.spyOn(apiClient, "listChoresPage")
+      .mockResolvedValueOnce({ items: [buildChore()], next_cursor: null })
+      .mockResolvedValueOnce({
+        items: [
+          buildChore({
+            archived_at: "2026-02-24T00:00:00Z",
+            is_active: false,
+          }),
+        ],
+        next_cursor: null,
+      });
     vi.spyOn(apiClient, "listChildren").mockResolvedValue(children);
     vi.spyOn(apiClient, "listEligibleChores").mockResolvedValue([]);
     vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -314,7 +328,7 @@ describe("Parent chores page", () => {
   });
 
   it("shows load errors", async () => {
-    vi.spyOn(apiClient, "listChores").mockRejectedValue(
+    vi.spyOn(apiClient, "listChoresPage").mockRejectedValue(
       new ApiClientError(503, "Service unavailable", {
         detail: "Service unavailable",
       }),

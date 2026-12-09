@@ -17,10 +17,25 @@ beforeEach(() => {
   });
   vi.spyOn(apiClient, "getMyModules").mockResolvedValue({
     modules: [
-      { key: "chores", name: "Chores", description: "" },
-      { key: "homeschool", name: "Homeschool", description: "" },
-      { key: "recipes", name: "Recipes", description: "" },
-      { key: "admin", name: "Admin", description: "" },
+      {
+        key: "chores",
+        name: "Chores",
+        description: "",
+        can_manage: true,
+      },
+      {
+        key: "homeschool",
+        name: "Homeschool",
+        description: "",
+        can_manage: true,
+      },
+      {
+        key: "recipes",
+        name: "Recipes",
+        description: "",
+        can_manage: true,
+      },
+      { key: "admin", name: "Admin", description: "", can_manage: true },
     ],
   });
 });

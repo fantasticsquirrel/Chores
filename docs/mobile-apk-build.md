@@ -3,25 +3,40 @@
 This repo ships the mobile app as an Expo project in `mobile/`. The repeatable
 Android APK path uses EAS Build with the `apk` profile in `mobile/eas.json`.
 
+Repository, CI, and EAS builds use Node.js `22.23.5`. The repository source of
+truth is the root `.nvmrc`, and each `development`, `apk`, and `production` EAS
+profile pins that same exact version.
+
 The APK embeds `EXPO_PUBLIC_API_BASE_URL` at build time. Use an HTTPS backend
 URL ending in `/chore-api`.
 
 ## One-time setup
 
-1. Sign in to Expo:
+1. Select the repository Node.js version. For example, with `nvm`:
+
+   ```bash
+   nvm install
+   nvm use
+   node --version
+   ```
+
+   The reported version must be `v22.23.5` before dependency installation or
+   an EAS build.
+
+2. Sign in to Expo:
 
    ```bash
    cd mobile
    npx --yes eas-cli@20.0.0 login
    ```
 
-2. Link or create the EAS project:
+3. Link or create the EAS project:
 
    ```bash
    npm run mobile:eas:init
    ```
 
-3. Set the preview API URL used by the APK profile:
+4. Set the preview API URL used by the APK profile:
 
    ```bash
    npm run mobile:eas:set-api -- https://family.multihost.ing/chore-api
@@ -103,6 +118,8 @@ npm run mobile:android
 
 - `mobile/eas.json` profile `apk` sets Android `buildType` to `apk`, not the
   default Play Store `.aab`.
+- All EAS build profiles pin Node.js `22.23.5`; update `.nvmrc` and every profile
+  together when the repository runtime changes.
 - The production profile remains configured for Android app bundles.
 - iOS builds still require macOS/Xcode locally or an EAS iOS workflow with Apple
   credentials.

@@ -4,6 +4,14 @@ import { MemoryRouter } from "react-router-dom";
 import App from "./App";
 import { ApiClientError, apiClient } from "./api";
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
 describe("Protected routes", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -28,6 +36,74 @@ describe("Protected routes", () => {
       await screen.findByRole("heading", { name: "Welcome Back" }),
     ).toBeVisible();
     await waitFor(() => expect(listChildrenSpy).not.toHaveBeenCalled());
+  });
+
+  it("holds the actual shell at a neutral boundary until module discovery succeeds", async () => {
+    const discovery =
+      deferred<Awaited<ReturnType<typeof apiClient.getMyModules>>>();
+    vi.spyOn(apiClient, "getMyModules").mockReturnValue(discovery.promise);
+    const listChildrenSpy = vi.spyOn(apiClient, "listChildren");
+
+    render(
+      <MemoryRouter initialEntries={["/parent/children"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Loading" }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+    expect(listChildrenSpy).not.toHaveBeenCalled();
+
+    discovery.resolve({
+      modules: [
+        {
+          key: "chores",
+          name: "Chores",
+          description: "",
+          can_manage: true,
+        },
+      ],
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Children Management" }),
+    ).toBeVisible();
+  });
+
+  it("shows a retryable fail-closed boundary when module discovery fails", async () => {
+    vi.spyOn(apiClient, "getMyModules").mockRejectedValueOnce(
+      new Error("Discovery unavailable"),
+    );
+    const listChildrenSpy = vi.spyOn(apiClient, "listChildren");
+
+    render(
+      <MemoryRouter initialEntries={["/parent/children"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Session Unavailable" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeVisible();
+    expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+    expect(listChildrenSpy).not.toHaveBeenCalled();
+
+    vi.mocked(apiClient.getMyModules).mockResolvedValue({
+      modules: [
+        {
+          key: "chores",
+          name: "Chores",
+          description: "",
+          can_manage: true,
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    expect(
+      await screen.findByRole("heading", { name: "Children Management" }),
+    ).toBeVisible();
   });
 
   it("redirects child users away from parent routes", async () => {
@@ -104,6 +180,10 @@ describe("Protected routes", () => {
     });
     vi.spyOn(apiClient, "listChildren").mockResolvedValue([]);
     vi.spyOn(apiClient, "listSubmissions").mockResolvedValue([]);
+    vi.spyOn(apiClient, "listSubmissionsPage").mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    });
 
     render(
       <MemoryRouter initialEntries={["/parent/dashboard"]}>
@@ -254,5 +334,21 @@ describe("Protected routes", () => {
       await screen.findByRole("heading", { name: "Module Not Available" }),
     ).toBeVisible();
     await waitFor(() => expect(listEligibleChoresSpy).not.toHaveBeenCalled());
+  });
+
+  it("guards the actual Family Tree route when discovery omits the module", async () => {
+    vi.spyOn(apiClient, "getMyModules").mockResolvedValue({ modules: [] });
+    const collectionSpy = vi.spyOn(apiClient, "getFamilyTreeCollection");
+
+    render(
+      <MemoryRouter initialEntries={["/family-tree"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Module Not Available" }),
+    ).toBeVisible();
+    expect(collectionSpy).not.toHaveBeenCalled();
   });
 });

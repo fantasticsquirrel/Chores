@@ -32,7 +32,7 @@
     "@types/react": "~19.2.2",
     "esbuild": "0.25.12",
     "jest-expo": "~56.0.6",
-    "react-test-renderer": "^19.2.3",
+    "react-test-renderer": "19.2.3",
     "typescript": "~6.0.3"
   },
   "scripts": {

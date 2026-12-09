@@ -19,6 +19,11 @@ function confirmDestructiveAction(message: string): boolean {
   return window.confirm(message);
 }
 
+function parseRequestedChildId(value: string | null): string {
+  if (value === null || !/^[1-9]\d*$/.test(value)) return "";
+  return value;
+}
+
 export function HomeschoolPage(): ReactElement {
   const { user, manageableModuleKeys } = useAuth();
   const canManage = manageableModuleKeys.includes("homeschool");
@@ -32,13 +37,16 @@ export function HomeschoolPage(): ReactElement {
   const subjectColor = subjectColorOverride ?? nextSubjectColor(state.subjects);
   const [editingSemesterId, setEditingSemesterId] = useState<number | null>(null);
   const [editingSubjectId, setEditingSubjectId] = useState<number | null>(null);
-  const [calendarYearMonth, setCalendarYearMonth] = useState(toYearMonth(todayISO()));
-  const [reportSemesterId, setReportSemesterId] = useState("");
-  const [calendarChildId, setCalendarChildId] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const requestedDate = searchParams.get("attendance");
   const selectedCalendarDate = isAttendanceDate(requestedDate) ? requestedDate : null;
+  const requestedChildId = parseRequestedChildId(searchParams.get("childId"));
+  const [calendarYearMonth, setCalendarYearMonth] = useState(() =>
+    toYearMonth(selectedCalendarDate ?? todayISO()),
+  );
+  const [reportSemesterId, setReportSemesterId] = useState("");
+  const [calendarChildId, setCalendarChildId] = useState(requestedChildId);
   function setSelectedCalendarDate(date: string | null): void {
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -74,7 +82,7 @@ export function HomeschoolPage(): ReactElement {
       setGrade({ childId: "", subjectId: "", semesterId: "", grade: "" });
       setActionError(null); setActionMessage(null);
       setCalendarYearMonth(toYearMonth(todayISO()));
-      setSearchParams((previous) => { const next = new URLSearchParams(previous); next.delete("attendance"); return next; }, { replace: true });
+      setSearchParams((previous) => { const next = new URLSearchParams(previous); next.delete("attendance"); next.delete("childId"); return next; }, { replace: true });
     }
     previousHousehold.current = householdId;
   }, [householdId, setSearchParams]);
@@ -99,6 +107,14 @@ export function HomeschoolPage(): ReactElement {
     }
   }, [householdId, state.loading, state.error, state.children, state.semesters, state.subjects, editingSubjectId, editingSemesterId]);
 
+  useEffect(() => {
+    if (
+      requestedChildId !== "" &&
+      state.children.some((child) => child.id === Number(requestedChildId))
+    )
+      setCalendarChildId(requestedChildId);
+  }, [requestedChildId, state.children]);
+
   const initializedCalendar = useRef("");
   useEffect(() => {
     if (state.loading || state.error) return;
@@ -109,11 +125,11 @@ export function HomeschoolPage(): ReactElement {
     const childAttendance = state.attendanceRecords
       .filter((record) => selectedChild !== "" && record.child_id === Number(selectedChild))
       .sort((a, b) => b.date.localeCompare(a.date));
-    const preferredDate = childAttendance[0]?.date ?? state.semesters[0]?.start_date;
+    const preferredDate = selectedCalendarDate ?? childAttendance[0]?.date ?? state.semesters[0]?.start_date;
     if (preferredDate !== undefined) {
       setCalendarYearMonth(toYearMonth(preferredDate));
     }
-  }, [householdId, calendarChildId, state.attendanceRecords, state.children, state.semesters, state.loading, state.error]);
+  }, [householdId, calendarChildId, selectedCalendarDate, state.attendanceRecords, state.children, state.semesters, state.loading, state.error]);
 
   async function handleSaveSemester(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -329,7 +345,12 @@ export function HomeschoolPage(): ReactElement {
         }}
         onChildChange={(childId) => {
           setCalendarChildId(childId);
-          setSelectedCalendarDate(null);
+          setSearchParams((previous) => {
+            const next = new URLSearchParams(previous);
+            next.delete("attendance");
+            next.delete("childId");
+            return next;
+          }, { replace: true });
         }}
         onDaySelect={(date, comment) => {
           if (!canManage) return;
@@ -382,6 +403,7 @@ export function HomeschoolPage(): ReactElement {
       </div>
 
       <HomeschoolStatus
+        canManage={canManage}
         loading={state.loading}
         children={state.children}
         semesters={state.semesters}
@@ -395,7 +417,7 @@ export function HomeschoolPage(): ReactElement {
         onDeleteSubject={(subjectId) => void handleDeleteSubject(subjectId)}
       />
 
-      <HomeschoolForms
+      {canManage ? <HomeschoolForms
         householdId={householdId}
         children={state.children}
         semesters={state.semesters}
@@ -422,7 +444,7 @@ export function HomeschoolPage(): ReactElement {
         onCreateSubject={(event) => void handleSaveSubject(event)}
         onSaveDayComment={(event) => void handleSaveDayComment(event)}
         onSaveGrade={(event) => void handleSaveGrade(event)}
-      />
+      /> : null}
     </section>
   );
 }

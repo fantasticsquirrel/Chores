@@ -9,6 +9,8 @@ export type ChoresState = {
   chores: Chore[];
   loading: boolean;
   error: string | null;
+  nextCursor: string | null;
+  pageIndex: number;
 };
 
 export type ChildrenState = {
@@ -67,6 +69,8 @@ export function useChoreData({
     chores: [],
     loading: true,
     error: null,
+    nextCursor: null,
+    pageIndex: 0,
   });
   const [myTasks, setMyTasks] = useState<Chore[]>([]);
   const [myTasksError, setMyTasksError] = useState<string | null>(null);
@@ -83,6 +87,9 @@ export function useChoreData({
   selectedId.current = selectedChildId;
   const generation = useRef(0);
   const eligibleRequests = useRef<Record<number, number>>({});
+  const choreRequest = useRef(0);
+  const choreLoading = useRef(false);
+  const choreCursors = useRef<Array<string | undefined>>([undefined]);
   useEffect(() => {
     if (initialChildId !== undefined) setSelectedChildId(initialChildId);
     if (initialDate) {
@@ -129,22 +136,58 @@ export function useChoreData({
     [],
   );
 
-  const loadChores = useCallback(async (): Promise<void> => {
+  const loadChores = useCallback(async (
+    cursor?: string,
+    pageIndex = 0,
+  ): Promise<void> => {
+    const request = ++choreRequest.current;
+    choreLoading.current = true;
+    if (pageIndex === 0) choreCursors.current = [undefined];
     setChoresState((previous) => ({ ...previous, loading: true, error: null }));
     try {
-      const chores = await apiClient.listChores({
+      const page = await apiClient.listChoresPage({
         household_id: householdId,
         active_only: false,
+        limit: 20,
+        cursor,
       });
-      setChoresState({ chores, loading: false, error: null });
-    } catch (error) {
+      if (request !== choreRequest.current) return;
       setChoresState({
-        chores: [],
+        chores: page.items,
+        loading: false,
+        error: null,
+        nextCursor: page.next_cursor,
+        pageIndex,
+      });
+    } catch (error) {
+      if (request !== choreRequest.current) return;
+      setChoresState((previous) => ({
+        ...previous,
         loading: false,
         error: formatError(error),
-      });
+      }));
+    } finally {
+      if (request === choreRequest.current) choreLoading.current = false;
     }
   }, [householdId]);
+
+  const nextChorePage = useCallback((): void => {
+    const { loading, nextCursor, pageIndex } = choresState;
+    if (loading || choreLoading.current || nextCursor === null) return;
+    const targetPage = pageIndex + 1;
+    choreCursors.current = [
+      ...choreCursors.current.slice(0, targetPage),
+      nextCursor,
+    ];
+    void loadChores(nextCursor, targetPage);
+  }, [choresState, loadChores]);
+
+  const previousChorePage = useCallback((): void => {
+    const { loading, pageIndex } = choresState;
+    if (loading || choreLoading.current || pageIndex === 0) return;
+    const targetPage = pageIndex - 1;
+    void loadChores(choreCursors.current[targetPage], targetPage);
+  }, [choresState, loadChores]);
 
   const loadMyTasks = useCallback(async (): Promise<void> => {
     try {
@@ -423,8 +466,10 @@ export function useChoreData({
     loadMyTasks,
     myTasks,
     myTasksError,
+    nextChorePage,
     patchEligibleChildState,
     refreshEligibleForChild,
+    previousChorePage,
     selectChild,
     selectedChild,
     selectedChildId,

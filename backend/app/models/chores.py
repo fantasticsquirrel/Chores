@@ -33,6 +33,7 @@ class Chore(TimestampMixin, Base):
         CheckConstraint("reward_cents >= 0", name="reward_non_negative"),
         CheckConstraint("schedule_interval IS NULL OR schedule_interval > 0", name="positive_schedule_interval"),
         CheckConstraint("timeout_days IS NULL OR timeout_days > 0", name="positive_timeout_days"),
+        Index("ix_chores_household_name_id", "household_id", "name", "id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -81,6 +82,10 @@ class ChoreRotationState(Base):
 
 class Submission(TimestampMixin, Base):
     __tablename__ = "submissions"
+    __table_args__ = (
+        Index("ix_submissions_household_id_id", "household_id", "id"),
+        Index("ix_submissions_household_status_id", "household_id", "status", "id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     household_id: Mapped[int] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -144,5 +149,4 @@ class Transaction(TimestampMixin, Base):
     created_by_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
-
 

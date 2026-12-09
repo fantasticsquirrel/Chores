@@ -10,9 +10,11 @@ test('APK release has coherent version and immutable upgrade code', () => {
  assert.equal(app.android.versionCode,14);
  assert.equal(app.android.package,'com.fantasticsquirrel.familymanager');
 });
-test('APK profile explicitly embeds production API and pins CI-compatible Node', () => {
- const p=json('mobile/eas.json').build.apk;
+test('every EAS build profile pins the repository Node and APK embeds the production API', () => {
+ const eas=json('mobile/eas.json'), p=eas.build.apk;
+ assert.equal(readFileSync(new URL('.nvmrc', root), 'utf8').trim(),'22.23.5');
+ for (const profile of ['development','apk','production']) assert.equal(eas.build[profile].node,'22.23.5');
  assert.equal(p.env.EXPO_PUBLIC_API_BASE_URL,'https://family.multihost.ing/chore-api');
- assert.equal(p.node,'20.19.4'); assert.equal(p.android.buildType,'apk');
+ assert.equal(p.android.buildType,'apk');
  assert.equal(p.distribution,'internal'); assert.equal(p.environment,'preview');
 });

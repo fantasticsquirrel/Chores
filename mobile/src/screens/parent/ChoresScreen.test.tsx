@@ -78,7 +78,10 @@ const eligibleChore: EligibleChore = {
 };
 
 function arrangeSuccessfulLoad() {
-  jest.spyOn(apiClient, "listChores").mockResolvedValue([chore]);
+  jest.spyOn(apiClient, "listChoresPage").mockResolvedValue({
+    items: [chore],
+    next_cursor: null,
+  });
   jest.spyOn(apiClient, "listMyParentTasks").mockResolvedValue([parentTask]);
   jest.spyOn(apiClient, "listChildren").mockResolvedValue([child]);
   jest
@@ -102,9 +105,11 @@ describe("ChoresScreen", () => {
     ).toBeTruthy();
     expect(await screen.findByText("Call plumber")).toBeTruthy();
     expect(screen.getAllByText("Laundry")).toHaveLength(1);
-    expect(apiClient.listChores).toHaveBeenCalledWith({
+    expect(apiClient.listChoresPage).toHaveBeenCalledWith({
       active_only: false,
+      cursor: undefined,
       household_id: 7,
+      limit: 20,
     });
     expect(apiClient.listMyParentTasks).toHaveBeenCalledWith(date);
     expect(apiClient.listChildren).toHaveBeenCalledWith({ household_id: 7 });
@@ -257,6 +262,29 @@ describe("ChoresScreen", () => {
       buttons?.[1]?.onPress?.();
     });
     await waitFor(() => expect(archiveChore).toHaveBeenCalledWith(11, 7));
+  });
+
+  it("replaces managed chores across two pages and guards duplicate next requests", async () => {
+    arrangeSuccessfulLoad();
+    const first = { ...chore, name: "Managed mop" };
+    const second = { ...chore, id: 12, name: "Dishes" };
+    let resolveSecond!: (value: { items: Chore[]; next_cursor: string | null }) => void;
+    jest.mocked(apiClient.listChoresPage)
+      .mockResolvedValueOnce({ items: [first], next_cursor: "page-2" })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }))
+      .mockResolvedValueOnce({ items: [first], next_cursor: "page-2" });
+
+    render(<ChoresScreen session={session} />);
+    await screen.findByText("Call plumber");
+    fireEvent.press(screen.getByRole("button", { name: "Manage chores" }));
+    fireEvent.press(screen.getByRole("button", { name: "Next page" }));
+    fireEvent.press(screen.getByRole("button", { name: "Next page" }));
+    expect(apiClient.listChoresPage).toHaveBeenCalledTimes(2);
+    await act(async () => resolveSecond({ items: [second], next_cursor: null }));
+    expect(await screen.findByText("Dishes")).toBeTruthy();
+    expect(screen.queryByText("Managed mop")).toBeNull();
+    fireEvent.press(screen.getByRole("button", { name: "Previous page" }));
+    expect(await screen.findByText("Managed mop")).toBeTruthy();
   });
 });
 

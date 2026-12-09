@@ -58,6 +58,11 @@ class SubmissionReviewResponse(BaseModel):
     items: list[SubmissionReviewItemResponse]
 
 
+class SubmissionReviewPageResponse(BaseModel):
+    items: list[SubmissionReviewResponse]
+    next_cursor: str | None = None
+
+
 class SubmissionItemDecisionRequest(BaseModel):
     status: SubmissionStatus
 

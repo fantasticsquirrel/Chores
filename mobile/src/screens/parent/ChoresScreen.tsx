@@ -144,6 +144,8 @@ export function ChoresScreen({
           choresState={data.choresState}
           onArchive={mutations.confirmArchive}
           onEdit={mutations.openEditForm}
+          onNextPage={data.nextChorePage}
+          onPreviousPage={data.previousChorePage}
         />
       ) : null}
     </View>

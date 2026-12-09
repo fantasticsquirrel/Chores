@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.responses import JSONResponse
 
-from app.api import auth_router, billing_router, children_router, chores_router, finance_router, homeschool_router, households_router, modules_router, notifications_router, ops_router, recipes_router, workflow_router
+from app.api import auth_router, billing_router, children_router, chores_router, finance_router, homeschool_router, households_router, modules_router, notifications_router, ops_router, parent_today_router, recipes_router, workflow_router
 from app.api.discovery import router as discovery_router
 from app.api.native_push import router as native_push_router
 from app.api.family_tree import router as family_tree_router
@@ -13,8 +13,10 @@ from app.config import get_settings
 from app.db import initialize_database
 from app.error_handling import (
     CsrfProtectionMiddleware,
+    PUBLIC_IMMUTABLE_CACHE_CONTROL,
     PublicPasswordResetContainmentMiddleware,
     RequestLoggingMiddleware,
+    ResponseCachePolicyMiddleware,
     register_exception_handlers,
 )
 from app.health import build_readiness_payload
@@ -95,6 +97,10 @@ def create_app(frontend_dist_dir: Path | None = None) -> FastAPI:
     # Added last so it wraps logging/CSRF/security while remaining inside
     # Starlette's ServerErrorMiddleware.
     app.add_middleware(PublicPasswordResetContainmentMiddleware)
+    # Keep this outermost among user middleware so even early CSRF/body-limit
+    # responses receive the private no-store default. ServerErrorMiddleware's
+    # 500 response is covered directly by the registered exception handler.
+    app.add_middleware(ResponseCachePolicyMiddleware)
     register_exception_handlers(app)
     app.include_router(auth_router, prefix=API_PREFIX)
     app.include_router(billing_router, prefix=API_PREFIX)
@@ -105,6 +111,7 @@ def create_app(frontend_dist_dir: Path | None = None) -> FastAPI:
     app.include_router(homeschool_router, prefix=API_PREFIX)
     app.include_router(modules_router, prefix=API_PREFIX)
     app.include_router(notifications_router, prefix=API_PREFIX)
+    app.include_router(parent_today_router, prefix=API_PREFIX)
     app.include_router(native_push_router, prefix=API_PREFIX)
     app.include_router(recipes_router, prefix=API_PREFIX)
     app.include_router(family_tree_router, prefix=API_PREFIX)
@@ -148,6 +155,8 @@ def _register_frontend_routes(app: FastAPI, dist_dir: Path) -> None:
         if dist_dir.resolve() not in candidate.parents or not candidate.is_file():
             return FileResponse(index_file)
 
+        if frontend_path.startswith("assets/") and (dist_dir.resolve() / "assets") in candidate.parents:
+            return FileResponse(candidate, headers={"Cache-Control": PUBLIC_IMMUTABLE_CACHE_CONTROL})
         return FileResponse(candidate)
 
 

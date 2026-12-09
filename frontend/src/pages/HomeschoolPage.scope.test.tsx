@@ -33,12 +33,14 @@ describe("Homeschool scoped selections", () => {
     await screen.findByText("Children: Bea");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Subject Name")).toHaveValue("");
-    expect(screen.getByLabelText("Report semester")).toHaveValue("2");
     const calendar = screen.getByRole("heading", { name: "Attendance Calendar" }).closest("article")!;
-    expect(within(calendar).getByLabelText("Child")).toHaveValue("2");
     const grade = screen.getByRole("heading", { name: "Subject Grade" }).closest("article")!;
-    expect(within(grade).getByLabelText("Subject")).toHaveValue("2");
-    expect(within(grade).getByLabelText("Semester")).toHaveValue("2");
+    await waitFor(() => {
+      expect(screen.getByLabelText("Report semester")).toHaveValue("2");
+      expect(within(calendar).getByLabelText("Child")).toHaveValue("2");
+      expect(within(grade).getByLabelText("Subject")).toHaveValue("2");
+      expect(within(grade).getByLabelText("Semester")).toHaveValue("2");
+    });
   });
   it("reconciles deleted subject and semester selections to remaining records", async () => {
     mockData();
@@ -53,7 +55,9 @@ describe("Homeschool scoped selections", () => {
     await waitFor(() => expect(within(grade).getByLabelText("Subject")).toHaveValue("3"));
     vi.mocked(apiClient.listHomeschoolSemesters).mockResolvedValue([{ ...semester(3), household_id: 1 }]);
     fireEvent.click(within(screen.getByRole("list", { name: "Semester entries" })).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(screen.getByLabelText("Report semester")).toHaveValue("3"));
-    expect(within(grade).getByLabelText("Semester")).toHaveValue("3");
+    await waitFor(() => {
+      expect(screen.getByLabelText("Report semester")).toHaveValue("3");
+      expect(within(grade).getByLabelText("Semester")).toHaveValue("3");
+    });
   });
 });

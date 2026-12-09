@@ -39,6 +39,11 @@ class ChoreResponse(BaseModel):
         return self.archived_at is None
 
 
+class ChorePageResponse(BaseModel):
+    items: list[ChoreResponse]
+    next_cursor: str | None = None
+
+
 class CreateChoreRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 

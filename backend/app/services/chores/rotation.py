@@ -27,17 +27,37 @@ def is_child_rotation_assignee(session: Session, chore: Chore, child_id: int, oc
     )
     if not members:
         return False
+    state = (
+        session.get(ChoreRotationState, chore.id)
+        if chore.schedule_mode not in {ScheduleMode.EVERY, ScheduleMode.ONCE}
+        else None
+    )
+    return rotation_assignee_id(
+        chore,
+        occurrence_date,
+        [member.child_id for member in members],
+        state.current_position if state is not None else 0,
+    ) == child_id
 
+
+def rotation_assignee_id(
+    chore: Chore,
+    occurrence_date: date,
+    member_ids: list[int],
+    current_position: int,
+) -> int | None:
+    """Pure rotation selection shared by point and batch eligibility reads."""
+
+    if not member_ids:
+        return None
     step_days = max(1, (chore.schedule_interval or 1) * _schedule_unit_days(chore.schedule_unit))
     if chore.schedule_mode == ScheduleMode.EVERY:
-        index = ((occurrence_date - chore.start_date).days // step_days) % len(members)
+        index = ((occurrence_date - chore.start_date).days // step_days) % len(member_ids)
     elif chore.schedule_mode == ScheduleMode.ONCE:
         index = 0
     else:
-        state = session.get(ChoreRotationState, chore.id)
-        index = (state.current_position if state is not None else 0) % len(members)
-
-    return members[index].child_id == child_id
+        index = current_position % len(member_ids)
+    return member_ids[index]
 
 
 def advance_rotation_state_if_needed(session: Session, chore: Chore, occurrence_date: date) -> None:
@@ -66,4 +86,4 @@ def advance_rotation_state_if_needed(session: Session, chore: Chore, occurrence_
     state.last_occurrence_date = occurrence_date
 
 
-__all__ = ["advance_rotation_state_if_needed", "is_child_rotation_assignee"]
+__all__ = ["advance_rotation_state_if_needed", "is_child_rotation_assignee", "rotation_assignee_id"]

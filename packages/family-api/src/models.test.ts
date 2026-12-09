@@ -8,8 +8,12 @@ import type {
   FamilyModule,
   HomeschoolAttendance,
   ListRecipesParams,
+  ParentToday,
   RecipeDetail,
   SetUserModuleAccessRequest,
+  TodaySection,
+  TodaySectionKey,
+  TodaySample,
   UserRole,
 } from "./models/index";
 
@@ -91,6 +95,32 @@ describe("shared API models", () => {
       ingredients: unknown[];
       steps: unknown[];
       feedback: unknown[];
+    }>();
+  });
+
+  it("exposes strict parent today section and snapshot contracts", () => {
+    expectTypeOf<TodaySectionKey>().toEqualTypeOf<
+      "approvals" | "due" | "homeschool" | "inbox"
+    >();
+    expectTypeOf<TodaySample>().toEqualTypeOf<{
+      id: number;
+      label: string;
+      child_id: number | null;
+      count: number;
+    }>();
+    expectTypeOf<TodaySection>().toEqualTypeOf<
+      | { status: "ok"; count: number; samples: TodaySample[] }
+      | { status: "unavailable" }
+    >();
+    expectTypeOf<ParentToday>().toEqualTypeOf<{
+      date: string;
+      timezone: string;
+      next_day_at: string;
+      sections: Partial<Record<TodaySectionKey, TodaySection>>;
+      household: {
+        active_children: number;
+        total_owed_cents: number;
+      } | null;
     }>();
   });
 });

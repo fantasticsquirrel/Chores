@@ -33,6 +33,7 @@ from app.schemas.workflow import (
     SubmissionItemResponse,
     SubmissionResponse,
     SubmissionReviewItemResponse,
+    SubmissionReviewPageResponse,
     SubmissionReviewResponse,
 )
 from app.services.chores.eligibility import eligible_chores_for_child, resolve_active_child
@@ -40,9 +41,12 @@ from app.services.chores.rotation import advance_rotation_state_if_needed
 from app.services.chores.submissions import (
     approval_occurrence_or_409,
     derive_submission_status,
+    page_household_submissions,
     serialize_submission_review,
+    serialize_submission_reviews,
     record_approved_occurrence,
 )
+from app.services.keyset_pagination import InvalidCursor
 from app.services.notification_submissions import (
     notify_submission_approved,
     notify_submission_created,
@@ -129,7 +133,37 @@ def list_submissions(
         query = query.where(Submission.status == status_filter)
 
     submissions = list(session.scalars(query).all())
-    return [serialize_submission_review(session, submission) for submission in submissions]
+    responses: list[SubmissionReviewResponse] = []
+    for offset in range(0, len(submissions), 200):
+        responses.extend(serialize_submission_reviews(session, submissions[offset : offset + 200]))
+    return responses
+
+
+@router.get("/submissions/page", response_model=SubmissionReviewPageResponse)
+def list_submissions_page(
+    status_filter: SubmissionStatus | None = Query(default=None, alias="status"),
+    cursor: str | None = Query(default=None, min_length=1, max_length=2048),
+    limit: int = Query(default=20, ge=1, le=50),
+    session: Session = Depends(get_db_session),
+    user: User = Depends(_REQUIRE_CHORES_PARENT),
+) -> SubmissionReviewPageResponse:
+    try:
+        page = page_household_submissions(
+            session,
+            user.household_id,
+            status_filter=status_filter,
+            cursor=cursor,
+            limit=limit,
+        )
+    except InvalidCursor as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid cursor.",
+        ) from exc
+    return SubmissionReviewPageResponse(
+        items=serialize_submission_reviews(session, page.rows),
+        next_cursor=page.next_cursor,
+    )
 
 
 @router.post("/submissions/{submission_id}/approve-all", response_model=SubmissionReviewResponse)

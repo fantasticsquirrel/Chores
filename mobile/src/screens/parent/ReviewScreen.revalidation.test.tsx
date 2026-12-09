@@ -1,5 +1,5 @@
 import { afterEach, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { apiClient } from "../../api/client";
 import type { SubmissionReview } from "../../api/models";
 import { ParentReviewScreen } from "./ReviewScreen";
@@ -25,8 +25,8 @@ afterEach(() => {
 it("keeps unrelated rows during revalidation and labels refresh failure after saved decision", async () => {
   let rejectRefresh!: (reason: Error) => void;
   jest
-    .spyOn(apiClient, "listSubmissions")
-    .mockResolvedValueOnce([row(1), row(2)])
+    .spyOn(apiClient, "listSubmissionsPage")
+    .mockResolvedValueOnce({ items: [row(1), row(2)], next_cursor: null })
     .mockImplementationOnce(
       () =>
         new Promise((_, reject) => {
@@ -51,8 +51,8 @@ it.each(["all", "item"])(
   "does not refresh another session when delayed %s approval resolves after unmount",
   async (mode) => {
     const reads = jest
-      .spyOn(apiClient, "listSubmissions")
-      .mockResolvedValue([row(1)]);
+      .spyOn(apiClient, "listSubmissionsPage")
+      .mockResolvedValue({ items: [row(1)], next_cursor: null });
     let resolveWrite!: (value: SubmissionReview) => void;
     const write = new Promise<SubmissionReview>((resolve) => {
       resolveWrite = resolve;
@@ -74,3 +74,24 @@ it.each(["all", "item"])(
     expect(reads).toHaveBeenCalledTimes(1);
   },
 );
+
+it("replaces pending reviews across two pages, guards duplicate navigation, and returns to the first page", async () => {
+  let resolveSecond!: (value: { items: SubmissionReview[]; next_cursor: string | null }) => void;
+  const reads = jest
+    .spyOn(apiClient, "listSubmissionsPage")
+    .mockResolvedValueOnce({ items: [row(1)], next_cursor: "page-2" })
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }))
+    .mockResolvedValueOnce({ items: [row(1)], next_cursor: "page-2" });
+
+  render(<ParentReviewScreen />);
+  await screen.findByText("Chore 1");
+  fireEvent.press(screen.getByRole("button", { name: "Next page" }));
+  fireEvent.press(screen.getByRole("button", { name: "Next page" }));
+  expect(reads).toHaveBeenCalledTimes(2);
+  await act(async () => resolveSecond({ items: [row(2)], next_cursor: null }));
+  expect(await screen.findByText("Chore 2")).toBeTruthy();
+  expect(screen.queryByText("Chore 1")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "Previous page" }));
+  expect(await screen.findByText("Chore 1")).toBeTruthy();
+  expect(reads).toHaveBeenLastCalledWith({ status: "PENDING", limit: 20, cursor: undefined });
+});

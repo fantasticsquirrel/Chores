@@ -12,7 +12,7 @@ from app.db import Base
 from app.models import ALL_MODELS
 
 ROOT = Path(__file__).resolve().parents[1]
-HEAD = "20261031_0032"
+HEAD = "20261209_web_push_lease"
 LEGACY = {"homeschool_courses", "homeschool_lessons",
           "homeschool_course_assignments", "homeschool_lesson_progress"}
 
@@ -92,7 +92,13 @@ def test_populated_full_chain_preserves_every_row_and_schema(monkeypatch, tmp_pa
             if added:
                 additions[table] = added
         assert additions == ({"modules": 2, "household_module_access": 2} if revision == PREVIOUS[0] else {"modules": 1, "household_module_access": 1})
-        changed = {"users", "recipes", "recipe_categories", "recipe_tags"}
+        changed = {
+            "users",
+            "recipes",
+            "recipe_categories",
+            "recipe_tags",
+            "notification_delivery_attempts",
+        }
         after = {(kind, name): (attached, sql) for kind, name, attached, sql in after_schema}
         for kind, name, attached, sql in before_schema:
             if kind == "table" and name in changed:

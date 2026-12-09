@@ -11,7 +11,13 @@ test('shared API CI discovers nested contracts and installs their real Python pr
   const workflow = text('.github/workflows/ci-quality-gates.yml');
   const webJob = workflow.slice(workflow.indexOf('  web-mobile-quality:'), workflow.indexOf('  backend-quality:'));
   assert.match(webJob, /Set up Python for executable shared contracts/);
-  assert.match(webJob, /pip install -e backend/);
+  assert.match(webJob, /python -m venv "\$TMPDIR\/backend-runtime"/);
+  assert.match(webJob, /scripts\/install-release-runtime\.sh/);
+  assert.match(webJob, /python -m pip check/);
+  assert.match(webJob, /"\$TMPDIR\/backend-runtime\/bin" >> "\$GITHUB_PATH"/);
+  assert.match(webJob, /FAMILY_TREE_CONTRACT_PYTHON: python/);
+  assert.match(webJob, /PYTHONPATH: \$\{\{ github\.workspace \}\}\/backend/);
+  assert.doesNotMatch(webJob, /pip install -e/);
   assert.match(webJob, /run: npm run shared-api:gate/);
-  assert.ok(webJob.indexOf('pip install -e backend') < webJob.indexOf('run: npm run shared-api:gate'));
+  assert.ok(webJob.indexOf('scripts/install-release-runtime.sh') < webJob.indexOf('run: npm run shared-api:gate'));
 });

@@ -14,7 +14,7 @@ FastAPI, Python 3.11+, SQLAlchemy, SQLite (WAL mode), Alembic, Pydantic, Argon2i
 Frontend:
 React 18, TypeScript, Vite, TanStack Query, React Hook Form, Zod, React Router, custom CSS Jewel Pop theme
 Tooling:
-Node.js 20+, npm, Git, ESLint, Prettier, Ruff or Black
+Node.js 22.23.5, npm, Git, ESLint, Prettier, Ruff or Black
 3. Roles and Permissions
 Roles
 PARENT_ADMIN

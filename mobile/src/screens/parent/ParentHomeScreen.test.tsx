@@ -13,15 +13,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { AppState } from "react-native";
 
+import type { ParentToday } from "@family-manager/family-api/models";
 import { apiClient } from "../../api/client";
 import type { AuthSessionResponse, FamilyModule } from "../../api/models";
 import { ParentHomeScreen } from "./ParentHomeScreen";
-import { todayDateString } from "../../utils/date";
 
-jest.mock("../../utils/date", () => ({
-  todayDateString: jest.fn(() => "2026-10-04"),
-}));
 const session: AuthSessionResponse = {
   user: {
     id: 1,
@@ -29,6 +27,16 @@ const session: AuthSessionResponse = {
     email: "parent@example.com",
     role: "PARENT",
     is_household_owner: true,
+  },
+};
+const childSession: AuthSessionResponse = {
+  user: {
+    ...session.user,
+    id: 3,
+    child_id: 8,
+    email: "child@example.com",
+    role: "CHILD",
+    is_household_owner: false,
   },
 };
 const chores: FamilyModule = {
@@ -41,12 +49,52 @@ const homeschool: FamilyModule = {
   key: "homeschool",
   name: "Homeschool",
   description: "School",
+  can_manage: true,
 };
 const recipes: FamilyModule = {
   key: "recipes",
   name: "Recipes",
   description: "Cookbook",
+  can_manage: true,
 };
+
+const fullToday: ParentToday = {
+  date: "2026-12-09",
+  timezone: "Europe/Berlin",
+  next_day_at: "2099-12-10T00:00:00Z",
+  sections: {
+    approvals: {
+      status: "ok",
+      count: 2,
+      samples: [
+        { id: 41, label: "Mia · Dishes", child_id: 3, count: 1 },
+        { id: 42, label: "Leo · Laundry", child_id: 4, count: 1 },
+      ],
+    },
+    due: {
+      status: "ok",
+      count: 3,
+      samples: [
+        { id: 3, label: "Mia", child_id: 3, count: 2 },
+        { id: 4, label: "Leo", child_id: 4, count: 1 },
+      ],
+    },
+    homeschool: {
+      status: "ok",
+      count: 1,
+      samples: [{ id: 3, label: "Mia", child_id: 3, count: 1 }],
+    },
+    inbox: {
+      status: "ok",
+      count: 2,
+      samples: [
+        { id: 90, label: "Approval waiting", child_id: null, count: 1 },
+      ],
+    },
+  },
+  household: { active_children: 2, total_owed_cents: 1550 },
+};
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -54,298 +102,225 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-function arrange(modules: FamilyModule[] = [chores, homeschool, recipes]) {
-  jest.spyOn(apiClient, "getMyModules").mockResolvedValue({ modules });
-  jest.spyOn(apiClient, "listChildren").mockResolvedValue([
-    { id: 3, name: "Mia", household_id: 27, active: true },
-    { id: 4, name: "Leo", household_id: 27, active: true },
-    { id: 5, name: "Inactive", household_id: 27, active: false },
-  ]);
-  jest.spyOn(apiClient, "listSubmissions").mockResolvedValue([
-    {
-      id: 8,
-      child_id: 3,
-      child_name: "Mia",
-      for_date: "2026-10-04",
-      status: "PENDING",
-      items: [],
-    },
-  ]);
-  jest.spyOn(apiClient, "listChildBalances").mockResolvedValue([
-    { child_id: 3, child_name: "Mia", balance_cents: 1250 },
-    { child_id: 4, child_name: "Leo", balance_cents: 300 },
-  ]);
+
+function arrange(
+  availableModules: FamilyModule[] = [chores, homeschool, recipes],
+  today: ParentToday = fullToday,
+) {
   jest
-    .spyOn(apiClient, "listEligibleChores")
-    .mockImplementation(async ({ child_id }) =>
-      child_id === 3
-        ? [
-            {
-              chore_id: 1,
-              name: "Dishes",
-              reward_cents: 100,
-              occurrence_date: "2026-10-04",
-            },
-          ]
-        : [],
-    );
+    .spyOn(apiClient, "getMyModules")
+    .mockResolvedValue({ modules: availableModules });
+  jest.spyOn(apiClient, "getParentToday").mockResolvedValue(today);
+  jest
+    .spyOn(apiClient, "getFamilyTreeCollection")
+    .mockRejectedValue(new Error("Unexpected Family Tree request"));
 }
-describe("ParentHomeScreen actionable queue", () => {
-  beforeEach(() => {
-    jest.mocked(todayDateString).mockReturnValue("2026-10-04");
-    arrange();
-  });
+
+describe("ParentHomeScreen Family Today", () => {
+  beforeEach(() => arrange());
+
   afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
   });
-  it("loads the authoritative household snapshot and routes every website-equivalent action", async () => {
+
+  it("renders the server-dated compact queue and preserves parent destinations", async () => {
     const loaded = jest.fn();
     const navigate = jest.fn();
     render(
       <ParentHomeScreen
-        modules={[]}
+        modules={[chores, homeschool, recipes]}
         onModulesLoaded={loaded}
         onNavigate={navigate}
         session={session}
       />,
     );
-    expect(await screen.findByText("Total amount owed")).toBeTruthy();
-    expect(await screen.findByText("$15.50")).toBeTruthy();
-    expect(screen.getByText("Mia · 1 chore due")).toBeTruthy();
-    expect(screen.queryByText("Leo · 0 chores due")).toBeNull();
-    fireEvent.press(
-      screen.getByRole("button", { name: "Show all 2 children" }),
+
+    expect(await screen.findByText("2026-12-09 · Europe/Berlin")).toBeTruthy();
+    expect(screen.getByText("2 pending submissions")).toBeTruthy();
+    expect(screen.getByText("3 chores due")).toBeTruthy();
+    expect(screen.getByText("Mia · 2")).toBeTruthy();
+    expect(screen.getByText("1 child needs attendance")).toBeTruthy();
+    expect(screen.getByText("2 unread notifications")).toBeTruthy();
+    expect(screen.getByText("$15.50")).toBeTruthy();
+    expect(apiClient.getParentToday).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
-    expect(screen.getByText("Leo · 0 chores due")).toBeTruthy();
-    expect(screen.queryByText(/Inactive ·/)).toBeNull();
-    expect(apiClient.listChildren).toHaveBeenCalledWith({
-      household_id: 27,
-      active_only: true,
-    });
-    expect(apiClient.listEligibleChores).toHaveBeenCalledWith({
-      child_id: 3,
-      date: "2026-10-04",
-    });
-    expect(apiClient.listEligibleChores).toHaveBeenCalledWith({
-      child_id: 4,
-      date: "2026-10-04",
-    });
-    expect(apiClient.listEligibleChores).toHaveBeenCalledTimes(2);
-    expect(apiClient.listSubmissions).toHaveBeenCalledWith({
-      status: "PENDING",
-    });
     expect(loaded).toHaveBeenCalledWith([chores, homeschool, recipes]);
+
     for (const [label, tab] of [
-      ["Review 1 submission", "review"],
+      ["Review approvals", "review"],
+      ["View inbox", "notifications"],
       ["Manage Children", "children"],
       ["Open Review", "review"],
       ["Money & History", "money"],
       ["Open Homeschool", "homeschool"],
       ["Open Cookbook", "recipes"],
-    ]) {
+    ] as const) {
       fireEvent.press(screen.getByRole("button", { name: label }));
       expect(navigate).toHaveBeenLastCalledWith(tab);
     }
-    fireEvent.press(screen.getByRole("button", { name: "Open Mia’s chores" }));
+    fireEvent.press(screen.getByRole("button", { name: "Record Mia’s attendance" }));
+    expect(navigate).toHaveBeenLastCalledWith("homeschool", { childId: 3, date: "2026-12-09" });
+    fireEvent.press(screen.getByRole("button", { name: "Open Mia chores" }));
     expect(navigate).toHaveBeenLastCalledWith("chores", {
       childId: 3,
-      date: "2026-10-04",
+      date: "2026-12-09",
     });
   });
-  it("shows approvals immediately and retries only failed eligibility", async () => {
-    let reject!: (error: Error) => void;
-    jest.mocked(apiClient.listEligibleChores).mockImplementationOnce(
-      () =>
-        new Promise((_done, fail) => {
-          reject = fail;
-        }),
-    );
+
+  it("shows unambiguous loading, empty, unavailable, and targeted retry states", async () => {
+    arrange([chores, homeschool]);
+    const initial = deferred<ParentToday>();
+    jest.mocked(apiClient.getParentToday).mockReturnValueOnce(initial.promise);
     render(
       <ParentHomeScreen
-        modules={[chores]}
+        modules={[chores, homeschool]}
         onModulesLoaded={jest.fn()}
         onNavigate={jest.fn()}
         session={session}
       />,
     );
-    expect(
-      await screen.findByRole("button", { name: "Review 1 submission" }),
-    ).toBeTruthy();
-    expect(screen.getByText("$15.50")).toBeTruthy();
-    await act(async () => reject(new Error("Eligibility offline")));
-    expect(await screen.findByText("Mia · chores unavailable")).toBeTruthy();
-    fireEvent.press(screen.getByRole("button", { name: "Retry Mia’s chores" }));
-    expect(await screen.findByText("Mia · 1 chore due")).toBeTruthy();
-    expect(apiClient.listSubmissions).toHaveBeenCalledTimes(1);
-    expect(apiClient.listChildBalances).toHaveBeenCalledTimes(1);
-    expect(apiClient.listChildren).toHaveBeenCalledTimes(1);
-    expect(apiClient.getMyModules).toHaveBeenCalledTimes(1);
-  });
+    expect(screen.getByText("Loading today’s queue...")).toBeTruthy();
 
-  it.each(["listChildren", "listSubmissions", "listChildBalances"] as const)(
-    "isolates %s and only retries that section",
-    async (method) => {
-      jest
-        .mocked(apiClient[method])
-        .mockRejectedValueOnce(new Error("Section offline"));
-      render(
-        <ParentHomeScreen
-          modules={[chores]}
-          onModulesLoaded={jest.fn()}
-          onNavigate={jest.fn()}
-          session={session}
-        />,
-      );
-      expect(await screen.findByText(/Section offline/)).toBeTruthy();
-      const labels = {
-        listChildren: "Retry children",
-        listSubmissions: "Retry approvals",
-        listChildBalances: "Retry balances",
-      };
-      fireEvent.press(screen.getByRole("button", { name: labels[method] }));
-      await waitFor(() =>
-        expect(screen.queryByText(/Section offline/)).toBeNull(),
-      );
-      for (const request of [
-        "listChildren",
-        "listSubmissions",
-        "listChildBalances",
-      ] as const)
-        expect(apiClient[request]).toHaveBeenCalledTimes(
-          request === method ? 2 : 1,
-        );
-    },
-  );
-
-  it("refreshes Today and its child link on the new local date", async () => {
-    const navigate = jest.fn();
-    render(
-      <ParentHomeScreen
-        modules={[chores]}
-        onModulesLoaded={jest.fn()}
-        onNavigate={navigate}
-        session={session}
-      />,
-    );
-    await screen.findByText("Mia · 1 chore due");
-    jest.mocked(todayDateString).mockReturnValue("2026-10-05");
-    fireEvent.press(screen.getByRole("button", { name: "Refresh" }));
-    await waitFor(() =>
-      expect(apiClient.listEligibleChores).toHaveBeenCalledWith({
-        child_id: 3,
-        date: "2026-10-05",
+    await act(async () =>
+      initial.resolve({
+        ...fullToday,
+        sections: {
+          approvals: { status: "unavailable" },
+          due: { status: "ok", count: 0, samples: [] },
+          homeschool: { status: "ok", count: 0, samples: [] },
+          inbox: { status: "ok", count: 0, samples: [] },
+        },
       }),
     );
-    fireEvent.press(
-      await screen.findByRole("button", { name: "Open Mia’s chores" }),
-    );
-    expect(navigate).toHaveBeenCalledWith("chores", {
-      childId: 3,
-      date: "2026-10-05",
+    expect(await screen.findByText("Unavailable right now.")).toBeTruthy();
+    expect(screen.getByText("No chores are due today.")).toBeTruthy();
+    expect(screen.getByText("Attendance is complete for today.")).toBeTruthy();
+    expect(screen.getByText("No unread notifications.")).toBeTruthy();
+
+    jest.mocked(apiClient.getParentToday).mockResolvedValueOnce({
+      ...fullToday,
+      sections: {
+        approvals: { status: "ok", count: 0, samples: [] },
+      },
+      household: null,
     });
+    fireEvent.press(
+      screen.getByRole("button", { name: "Retry chore approvals" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByText("No chore approvals are waiting.")).toBeTruthy(),
+    );
+    expect(apiClient.getParentToday).toHaveBeenLastCalledWith(
+      "approvals",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
-  it("publishes revoked modules before avoiding every gated API even with stale props", async () => {
-    jest
-      .mocked(apiClient.getMyModules)
-      .mockResolvedValue({ modules: [homeschool] });
-    const loaded = jest.fn();
+  it("treats a server-omitted section as authoritative after refresh", async () => {
     render(
       <ParentHomeScreen
-        modules={[chores]}
-        onModulesLoaded={loaded}
-        session={session}
-      />,
-    );
-    await waitFor(() => expect(loaded).toHaveBeenCalledWith([homeschool]));
-    expect(apiClient.listChildren).not.toHaveBeenCalled();
-    expect(apiClient.listSubmissions).not.toHaveBeenCalled();
-    expect(apiClient.listChildBalances).not.toHaveBeenCalled();
-    expect(apiClient.listEligibleChores).not.toHaveBeenCalled();
-    expect(screen.queryByText("Active children")).toBeNull();
-    expect(screen.queryByText("Manage Children")).toBeNull();
-    expect(screen.queryByText("Open Cookbook")).toBeNull();
-  });
-  it("publishes modules even when snapshot loading fails and retries with Refresh", async () => {
-    jest
-      .mocked(apiClient.listChildBalances)
-      .mockRejectedValueOnce(new Error("balances unavailable"));
-    const loaded = jest.fn();
-    render(
-      <ParentHomeScreen
-        modules={[chores]}
-        onModulesLoaded={loaded}
-        session={session}
-      />,
-    );
-    expect(await screen.findByText(/balances unavailable/)).toBeTruthy();
-    expect(loaded).toHaveBeenCalledWith([chores, homeschool, recipes]);
-    fireEvent.press(screen.getByRole("button", { name: "Refresh" }));
-    expect(await screen.findByText("$15.50")).toBeTruthy();
-    expect(screen.queryByText(/balances unavailable/)).toBeNull();
-  });
-  it("keeps view-only Home free of review mutations", async () => {
-    jest
-      .mocked(apiClient.getMyModules)
-      .mockResolvedValue({ modules: [{ ...chores, can_manage: false }] });
-    const approve = jest.spyOn(apiClient, "approveSubmission");
-    const create = jest.spyOn(apiClient, "createChoreTransaction");
-    render(
-      <ParentHomeScreen
-        modules={[chores]}
+        modules={[chores, homeschool]}
         onModulesLoaded={jest.fn()}
         onNavigate={jest.fn()}
         session={session}
       />,
     );
-    await screen.findByText("$15.50");
-    expect(
-      screen.queryByRole("button", { name: "Review 1 submission" }),
-    ).toBeNull();
-    expect(screen.getByRole("button", { name: "View Children" })).toBeTruthy();
-    expect(approve).not.toHaveBeenCalled();
-    expect(create).not.toHaveBeenCalled();
+    expect(await screen.findByText("Mia · Dishes")).toBeTruthy();
+    jest.mocked(apiClient.getParentToday).mockResolvedValueOnce({
+      ...fullToday,
+      sections: { homeschool: fullToday.sections.homeschool },
+      household: null,
+    });
+    fireEvent.press(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(screen.queryByText("Mia · Dishes")).toBeNull());
+    expect(screen.queryByText("Inbox")).toBeNull();
+    expect(screen.queryByText("Total amount owed")).toBeNull();
+    expect(screen.getByText("Homeschool attendance")).toBeTruthy();
   });
-  it("discards old household results when the session changes", async () => {
-    const oldChildren =
-      deferred<Awaited<ReturnType<typeof apiClient.listChildren>>>();
-    jest
-      .mocked(apiClient.listChildren)
-      .mockImplementationOnce(() => oldChildren.promise);
+
+  it("clears Today immediately when an acknowledged module is externally removed", async () => {
+    const next = deferred<ParentToday>();
     const loaded = jest.fn();
     const view = render(
       <ParentHomeScreen
-        modules={[chores]}
+        modules={[chores, homeschool]}
         onModulesLoaded={loaded}
+        onNavigate={jest.fn()}
         session={session}
       />,
     );
-    await waitFor(() =>
-      expect(apiClient.listChildren).toHaveBeenCalledTimes(1),
-    );
+    expect(await screen.findByText("Mia · Dishes")).toBeTruthy();
+    jest.mocked(apiClient.getParentToday).mockReturnValueOnce(next.promise);
+
     view.rerender(
       <ParentHomeScreen
-        modules={[chores]}
+        modules={[homeschool]}
         onModulesLoaded={loaded}
-        session={{ ...session, user: { ...session.user, household_id: 99 } }}
+        onNavigate={jest.fn()}
+        session={session}
       />,
     );
-    await screen.findByText("$15.50");
+    expect(screen.queryByText("Mia · Dishes")).toBeNull();
+    expect(screen.queryByText("Approval waiting")).toBeNull();
+    expect(screen.queryByText("Total amount owed")).toBeNull();
+    expect(screen.getByText("Loading today’s queue...")).toBeTruthy();
+
     await act(async () =>
-      oldChildren.resolve([
-        { id: 99, name: "Old household", household_id: 27, active: true },
-      ]),
+      next.resolve({
+        ...fullToday,
+        sections: { homeschool: fullToday.sections.homeschool },
+        household: null,
+      }),
     );
-    expect(screen.queryByText(/Old household/)).toBeNull();
-    expect(apiClient.listEligibleChores).not.toHaveBeenCalledWith({
-      child_id: 99,
-      date: "2026-10-04",
-    });
+    expect(await screen.findByText("Homeschool attendance")).toBeTruthy();
+    expect(screen.queryByText("Chore approvals")).toBeNull();
   });
-  it("does not publish modules or start household calls after unmount", async () => {
-    const response =
-      deferred<Awaited<ReturnType<typeof apiClient.getMyModules>>>();
-    jest.mocked(apiClient.getMyModules).mockReturnValueOnce(response.promise);
+
+  it("invalidates manage results on view-only demotion and renders only View actions", async () => {
+    const next = deferred<ParentToday>();
+    const view = render(
+      <ParentHomeScreen
+        modules={[chores, homeschool]}
+        onModulesLoaded={jest.fn()}
+        onNavigate={jest.fn()}
+        session={session}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "Review approvals" })).toBeTruthy();
+    jest.mocked(apiClient.getParentToday).mockReturnValueOnce(next.promise);
+    view.rerender(
+      <ParentHomeScreen
+        modules={[
+          { ...chores, can_manage: false },
+          { ...homeschool, can_manage: false },
+        ]}
+        onModulesLoaded={jest.fn()}
+        onNavigate={jest.fn()}
+        session={session}
+      />,
+    );
+    expect(screen.queryByText("Mia · Dishes")).toBeNull();
+    await act(async () => next.resolve(fullToday));
+    expect(await screen.findByRole("button", { name: "View approvals" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View Mia chores" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View Mia’s attendance" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View Children" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View Review" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review approvals" })).toBeNull();
+  });
+
+  it("does not let stale module discovery or Today requests republish removed access", async () => {
+    const modulesResponse = deferred<{ modules: FamilyModule[] }>();
+    const firstToday = deferred<ParentToday>();
+    const secondToday = deferred<ParentToday>();
+    jest.mocked(apiClient.getMyModules).mockReturnValueOnce(modulesResponse.promise);
+    jest
+      .mocked(apiClient.getParentToday)
+      .mockReturnValueOnce(firstToday.promise)
+      .mockReturnValueOnce(secondToday.promise);
     const loaded = jest.fn();
     const view = render(
       <ParentHomeScreen
@@ -354,9 +329,105 @@ describe("ParentHomeScreen actionable queue", () => {
         session={session}
       />,
     );
-    view.unmount();
-    await act(async () => response.resolve({ modules: [chores] }));
+    view.rerender(
+      <ParentHomeScreen modules={[]} onModulesLoaded={loaded} session={session} />,
+    );
+    await act(async () => {
+      modulesResponse.resolve({ modules: [chores] });
+      firstToday.resolve(fullToday);
+    });
     expect(loaded).not.toHaveBeenCalled();
-    expect(apiClient.listChildren).not.toHaveBeenCalled();
+    expect(screen.queryByText("Mia · Dishes")).toBeNull();
+    expect(screen.queryByText("Chores")).toBeNull();
+
+    await act(async () =>
+      secondToday.resolve({
+        ...fullToday,
+        sections: {},
+        household: null,
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "No daily sections are available for your current access.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("refreshes the full server snapshot when the app resumes", async () => {
+    arrange([chores]);
+    let onChange: ((state: string) => void) | undefined;
+    jest.spyOn(AppState, "addEventListener").mockImplementation((event, listener) => {
+      if (event === "change") onChange = listener as (state: string) => void;
+      return { remove: jest.fn() } as never;
+    });
+    render(
+      <ParentHomeScreen
+        modules={[chores]}
+        onModulesLoaded={jest.fn()}
+        session={session}
+      />,
+    );
+    await waitFor(() => expect(apiClient.getParentToday).toHaveBeenCalledTimes(1));
+    act(() => onChange?.("background"));
+    expect(apiClient.getParentToday).toHaveBeenCalledTimes(1);
+    act(() => onChange?.("active"));
+    await waitFor(() => expect(apiClient.getParentToday).toHaveBeenCalledTimes(2));
+    expect(apiClient.getParentToday).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("refreshes at the server-provided next_day_at boundary", async () => {
+    arrange([chores]);
+    jest.useFakeTimers();
+    jest.spyOn(Date, "now").mockReturnValue(0);
+    jest
+      .mocked(apiClient.getParentToday)
+      .mockResolvedValueOnce({
+        ...fullToday,
+        next_day_at: "1970-01-01T00:00:01.000Z",
+      })
+      .mockResolvedValueOnce({
+        ...fullToday,
+        date: "2026-12-10",
+        next_day_at: "2099-12-11T00:00:00Z",
+      });
+    render(
+      <ParentHomeScreen
+        modules={[chores]}
+        onModulesLoaded={jest.fn()}
+        session={session}
+      />,
+    );
+    await act(async () => Promise.resolve());
+    expect(apiClient.getParentToday).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      jest.advanceTimersByTime(1_000);
+      await Promise.resolve();
+    });
+    expect(apiClient.getParentToday).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("2026-12-10 · Europe/Berlin")).toBeTruthy();
+  });
+
+  it("does not request or render family data for a child session", async () => {
+    render(
+      <ParentHomeScreen
+        modules={[chores, homeschool, recipes]}
+        onModulesLoaded={jest.fn()}
+        session={childSession}
+      />,
+    );
+    expect(
+      screen.getByText("Parent Home is unavailable for this account."),
+    ).toBeTruthy();
+    await act(async () => Promise.resolve());
+    expect(apiClient.getMyModules).not.toHaveBeenCalled();
+    expect(apiClient.getParentToday).not.toHaveBeenCalled();
+    expect(apiClient.getFamilyTreeCollection).not.toHaveBeenCalled();
+    expect(screen.queryByText("Chores")).toBeNull();
+    expect(screen.queryByText("Homeschool")).toBeNull();
+    expect(screen.queryByText("Recipes")).toBeNull();
   });
 });

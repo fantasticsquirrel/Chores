@@ -249,16 +249,31 @@ def test_script_runs_both_durable_workers(monkeypatch, capsys):
     import app.services.native_push_delivery as native
     import app.services.notification_push as browser
     calls = []
-    def process(kind):
-        def worker(**kw):
-            calls.append((kind, kw))
-            return {"accepted" if kind == "native" else "sent": 1}
-        return worker
-    monkeypatch.setattr(native, "process_pending_native_push_deliveries", process("native"))
-    monkeypatch.setattr(browser, "process_pending_push_deliveries", process("browser"))
+    browser_metrics = {"active_depth": 3, "oldest_queued_age_seconds": 12.5}
+
+    def process_browser(**kwargs):
+        calls.append(("browser", kwargs))
+        metrics_sink = kwargs.get("metrics_sink")
+        assert callable(metrics_sink)
+        metrics_sink(browser_metrics)
+        return {"sent": 1}
+
+    def process_native(**kwargs):
+        calls.append(("native", kwargs))
+        return {"accepted": 1}
+
+    monkeypatch.setattr(native, "process_pending_native_push_deliveries", process_native)
+    monkeypatch.setattr(browser, "process_pending_push_deliveries", process_browser)
     runpy.run_path(str(Path(__file__).parents[1] / "scripts/process_push_deliveries.py"), run_name="__main__")
-    assert json.loads(capsys.readouterr().out) == {"browser": {"sent": 1}, "native": {"accepted": 1}}
-    assert calls == [("browser", {"limit": 100}), ("native", {"limit": 100})]
+    assert json.loads(capsys.readouterr().out) == {
+        "browser": {"sent": 1},
+        "browser_metrics": browser_metrics,
+        "native": {"accepted": 1},
+    }
+    assert calls[0][0] == "browser"
+    assert calls[0][1]["limit"] == 100
+    assert set(calls[0][1]) == {"limit", "metrics_sink"}
+    assert calls[1] == ("native", {"limit": 100})
 
 
 def test_receipt_claim_never_leaks_rebound_actor(queue):

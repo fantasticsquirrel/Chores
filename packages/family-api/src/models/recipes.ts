@@ -40,7 +40,7 @@ export interface RecipeSummary {
   id: number;
   household_id: number;
   owner_user_id: number;
-  creator_email?: string;
+  creator_label?: string;
   parent_recipe_id: number | null;
   title: string;
   description: string;
@@ -170,6 +170,16 @@ export interface ListRecipesParams {
   min_rating?: number;
   ingredient?: string;
   active_only?: boolean;
+}
+
+export interface ListRecipesPageParams extends ListRecipesParams {
+  limit?: number;
+  cursor?: string;
+}
+
+export interface RecipesPage {
+  items: RecipeSummary[];
+  next_cursor: string | null;
 }
 
 export interface DuplicateRecipeRequest {

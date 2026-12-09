@@ -4,6 +4,7 @@ import {
   apiClient,
   type RecipeCategory,
   type RecipeDetail,
+  type RecipesPage,
   type RecipeTag,
 } from "../../../api";
 import { useRecipeOrganizer } from "./useRecipeOrganizer";
@@ -27,7 +28,7 @@ const recipe: RecipeDetail = {
   id: 10,
   household_id: 7,
   owner_user_id: 2,
-  creator_email: "parent@example.com",
+  creator_label: "Parent #1",
   parent_recipe_id: null,
   title: "Pancakes",
   description: "Weekend breakfast",
@@ -82,7 +83,10 @@ describe("useRecipeOrganizer", () => {
   beforeEach(() => {
     vi.spyOn(apiClient, "listRecipeCategories").mockResolvedValue([category]);
     vi.spyOn(apiClient, "listRecipeTags").mockResolvedValue([tag]);
-    vi.spyOn(apiClient, "listRecipes").mockResolvedValue([recipe]);
+    vi.spyOn(apiClient, "listRecipesPage").mockResolvedValue({
+      items: [recipe],
+      next_cursor: null,
+    });
   });
 
   afterEach(() => {
@@ -103,13 +107,15 @@ describe("useRecipeOrganizer", () => {
     });
     await act(async () => result.current.refresh());
 
-    expect(apiClient.listRecipes).toHaveBeenLastCalledWith({
+    expect(apiClient.listRecipesPage).toHaveBeenLastCalledWith({
       query: "pancake",
       ingredient: "flour",
       category_id: 3,
       tag_id: 4,
       favorite: true,
       min_rating: 4,
+      limit: 12,
+      cursor: undefined,
     });
   });
 
@@ -131,15 +137,15 @@ describe("useRecipeOrganizer", () => {
   it("keeps a newer search result when an older request resolves late", async () => {
     const { result } = renderHook(() => useRecipeOrganizer());
     await waitFor(() => expect(result.current.recipes).toEqual([recipe]));
-    let finish!: (rows: RecipeDetail[]) => void;
-    vi.mocked(apiClient.listRecipes)
+    let finish!: (page: RecipesPage) => void;
+    vi.mocked(apiClient.listRecipesPage)
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             finish = resolve;
           }),
       )
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce({ items: [], next_cursor: null });
     act(() => result.current.setQuery("old"));
     let old!: Promise<void>;
     act(() => {
@@ -148,7 +154,7 @@ describe("useRecipeOrganizer", () => {
     act(() => result.current.setQuery("new"));
     await act(async () => result.current.refresh());
     await act(async () => {
-      finish([recipe]);
+      finish({ items: [recipe], next_cursor: null });
       await old;
     });
     expect(result.current.recipes).toEqual([]);
@@ -172,7 +178,7 @@ describe("useRecipeOrganizer", () => {
     expect(imported).toEqual(recipe);
     expect(result.current.importUrl).toBe("");
     expect(result.current.message).toBe("Imported Pancakes.");
-    expect(apiClient.listRecipes).toHaveBeenCalledTimes(2);
+    expect(apiClient.listRecipesPage).toHaveBeenCalledTimes(2);
   });
 
   it("locks a pending create synchronously and preserves edits made while it saves", async () => {
@@ -247,5 +253,38 @@ describe("useRecipeOrganizer", () => {
     ]);
     expect(result.current.backupJson).toBe("");
     expect(result.current.message).toBe("Imported 1 recipes from backup.");
+  });
+
+  it("replaces recipe rows during explicit cursor navigation", async () => {
+    const second = { ...recipe, id: 11, title: "Soup" };
+    const listRecipes = vi.mocked(apiClient.listRecipesPage);
+    listRecipes
+      .mockReset()
+      .mockResolvedValueOnce({
+        items: [recipe],
+        next_cursor: "next-recipes",
+      })
+      .mockResolvedValueOnce({ items: [second], next_cursor: null })
+      .mockResolvedValueOnce({
+        items: [recipe],
+        next_cursor: "next-recipes",
+      });
+
+    const { result } = renderHook(() => useRecipeOrganizer());
+    await waitFor(() => expect(result.current.hasNextPage).toBe(true));
+
+    act(() => result.current.nextPage());
+    await waitFor(() => expect(result.current.recipes).toEqual([second]));
+    expect(result.current.pageNumber).toBe(2);
+    expect(result.current.hasPreviousPage).toBe(true);
+    expect(result.current.hasNextPage).toBe(false);
+    expect(listRecipes).toHaveBeenNthCalledWith(2, {
+      limit: 12,
+      cursor: "next-recipes",
+    });
+
+    act(() => result.current.previousPage());
+    await waitFor(() => expect(result.current.recipes).toEqual([recipe]));
+    expect(result.current.pageNumber).toBe(1);
   });
 });

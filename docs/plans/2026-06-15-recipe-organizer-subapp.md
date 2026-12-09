@@ -37,7 +37,7 @@ Key product patterns to copy:
 
 5. **Variants, sub-recipes, and alternatives**
    - Comparable apps often handle variants indirectly via duplicate/edit flows; Family Manager should make this a differentiator.
-   - Support core recipes with child variants like “gluten-free crust,” “kid-safe mild version,” “spicy Dad version,” “Ninja Creami chocolate base.”
+   - Support household variations such as a milder sauce, an allergy-friendly substitution, or a smaller portion.
    - Support components/sub-recipes such as sauces, doughs, marinades, spice blends.
 
 6. **Cooking mode**
@@ -715,8 +715,8 @@ npm run test -- App.recipes.test.tsx
 
 **Smoke flow:**
 
-1. Authenticate as Dad/parent test account using existing app session/test helper.
-2. Open `https://chore.multihost.ing/chore/recipes`.
+1. Sign in with a synthetic parent account in an isolated test environment.
+2. Open `/chore/recipes` on that test instance.
 3. Create temporary recipe with:
    - category,
    - tags,

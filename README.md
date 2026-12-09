@@ -14,13 +14,17 @@ Family Manager is the evolution of Chore Tracker v3: a FastAPI backend and React
 - SQLite persistence with Alembic migrations, startup checks, and WAL mode
 - Frontend and backend automated test coverage for implemented flows
 
-## Planned Modules
+## What is shipped versus in source?
+
+A checked-in feature, a household opt-in, a deployment, and a tested Android release are four different things. See the [release scope and evidence checklist](docs/implementation/household-release-scope.md). Do not use a passing web build as evidence of a signed APK upgrade or a successful restore.
+
+## Modules behind rollout gates
 
 - [Family Tree — product and technical specification](docs/specifications/family-tree-module.md): the household family-history implementation is included in source, with adult permissions, web/mobile integration, genealogy data, private media/import/export, and disabled-by-default rollout. Inclusion in an APK does not activate the module or complete its operator/device admission gates; see the [operator runbook](docs/operations/family-tree.md).
 
 ## Prerequisites
 
-- Node.js 20+
+- Node.js 22.23.5 (the exact repository version is in `.nvmrc`)
 - npm 10+
 - Python 3.11+
 
@@ -162,7 +166,22 @@ uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000
 
 ## Operator Runbook
 
-1. Prepare environment variables:
+Production uses the reviewed, fully hashed dependency set in
+`backend/requirements-runtime.txt`. Do not install the editable backend project
+or its `dev` extra in the release environment. See
+`docs/release-runtime.md` for lock regeneration and verification procedures;
+the editable install under **Local Setup** is only for development and tests.
+
+1. Create the release virtual environment and install the locked runtime before
+   running any backend code:
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+scripts/install-release-runtime.sh
+```
+
+2. Prepare environment variables:
 
 ```bash
 cp backend/.env.example backend/.env
@@ -176,31 +195,30 @@ Set at least:
 - `LOG_LEVEL=INFO`
 - `SESSION_COOKIE_SECURE=true`
 
-2. Apply database migrations:
+3. Apply database migrations with the verified runtime:
 
 ```bash
-source .venv/bin/activate
-cd backend
-alembic upgrade head
-cd ..
+(
+  cd backend
+  ../.venv/bin/python -m alembic upgrade head
+)
 ```
 
-3. Build frontend assets:
+4. Build frontend assets:
 
 ```bash
 npm ci
 npm run build
 ```
 
-4. Start API process (serves both API and built SPA):
+5. Start the API process from source using only the verified runtime (it serves
+   both the API and built SPA):
 
 ```bash
-source .venv/bin/activate
-pip install -e "backend[dev]"
-uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000
+.venv/bin/python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000
 ```
 
-5. Verify runtime health:
+6. Verify runtime health:
 
 ```bash
 curl -fsS http://127.0.0.1:8000/chore-api/health/live
@@ -208,14 +226,14 @@ curl -fsS http://127.0.0.1:8000/chore-api/health/ready
 curl -I http://127.0.0.1:8000/chore/
 ```
 
-6. Daily SQLite backup:
+7. Daily SQLite backup:
 
 ```bash
 mkdir -p backups
 sqlite3 data/chore_tracking.db ".backup backups/chore_tracking-$(date +%F).db"
 ```
 
-7. Restore from backup (service stopped):
+8. Restore from backup (service stopped):
 
 ```bash
 cp backups/chore_tracking-YYYY-MM-DD.db data/chore_tracking.db
@@ -261,19 +279,20 @@ curl -i -b /tmp/chore.cookies \
 
 Use this once per new database to create the first household and parent admin user.
 
-1. Configure backend env and install deps:
+1. Before running any bootstrap code, configure the backend environment and
+   install the same hashed release runtime used by the service:
 
 ```bash
-cp backend/.env.example backend/.env
+python3.11 -m venv .venv
 source .venv/bin/activate
-pip install -e "backend[dev]"
+scripts/install-release-runtime.sh
+cp backend/.env.example backend/.env
 ```
 
 2. Create the initial household + `PARENT_ADMIN` account:
 
 ```bash
-source .venv/bin/activate
-PYTHONPATH=backend python - <<'PY'
+PYTHONPATH=backend .venv/bin/python - <<'PY'
 from app.config import get_settings
 from app.db import get_session_factory, initialize_database
 from app.models import Household, User
@@ -313,7 +332,7 @@ Run this checklist after each deploy:
 
 1. Build and start:
    - `npm run build`
-   - `uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8501`
+   - `.venv/bin/python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8501`
 2. Runtime health:
    - `curl -fsS http://127.0.0.1:8501/chore-api/health`
    - `curl -fsS http://127.0.0.1:8501/chore-api/health/live`
@@ -324,9 +343,10 @@ Run this checklist after each deploy:
    - Child account `GET /chore-api/submissions` returns `403` with `Forbidden.`
    - Parent/admin users with a disabled module receive `403` with `Module access denied.` on that module's backend APIs.
    - The Admin module prevents removing the last household admin's Admin access.
-4. Deployed UI smoke flow:
-   - `DATABASE_URL=sqlite:///$PWD/data/chore_tracking.db npm run test:smoke --workspace frontend`
-   - Confirms login redirect, parent child-create flow, child submission flow, and parent board approval flow.
+4. Isolated UI smoke regression:
+   - `TMPDIR=/path/to/private/disposable-scratch npm run test:smoke --workspace frontend`
+   - Confirms login redirect, parent child-create flow, child submission flow, and parent board approval flow against a wrapper-owned loopback server and disposable database.
+   - This command does not exercise a deployed service and must never receive a production `DATABASE_URL`.
 
 ## Quality Gates
 
@@ -338,6 +358,8 @@ Project backpressure commands:
 - `npm test`
 - `npm run build`
 - `npm run mobile:gate`
+- CI additionally runs the five explicitly selected Chromium specs in
+  `.github/workflows/ci-quality-gates.yml` through the isolated smoke wrapper.
 
 Backend verification:
 

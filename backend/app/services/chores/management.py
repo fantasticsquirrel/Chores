@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, select
+from dataclasses import dataclass
+
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.chores import (
@@ -17,6 +19,13 @@ from app.models.chores import (
 from app.models.enums import AssignmentMode, ScheduleMode, UserRole
 from app.models.identity import Child, User
 from app.schemas.chores import CreateChoreRequest, UpdateChoreRequest
+from app.services.keyset_pagination import InvalidCursor, decode_cursor, encode_cursor
+
+
+@dataclass(frozen=True)
+class ChorePage:
+    rows: list[Chore]
+    next_cursor: str | None
 
 
 def get_household_chore_or_404(session: Session, chore_id: int, household_id: int) -> Chore:
@@ -38,7 +47,52 @@ def list_household_chores(
     stmt = select(Chore).where(Chore.household_id == household_id)
     if active_only:
         stmt = stmt.where(Chore.archived_at.is_(None))
-    return list(session.scalars(stmt).all())
+    return list(session.scalars(stmt.order_by(Chore.name.asc(), Chore.id.asc())).all())
+
+
+def page_household_chores(
+    session: Session,
+    household_id: int,
+    *,
+    active_only: bool,
+    cursor: str | None,
+    limit: int,
+) -> ChorePage:
+    scope = {
+        "endpoint": "chores",
+        "household_id": household_id,
+        "active_only": active_only,
+    }
+    stmt = select(Chore.id, Chore.name).where(Chore.household_id == household_id)
+    if active_only:
+        stmt = stmt.where(Chore.archived_at.is_(None))
+    if cursor is not None:
+        key = decode_cursor(cursor, scope=scope, key_length=2)
+        if not isinstance(key[0], str) or not isinstance(key[1], int) or key[1] <= 0:
+            raise InvalidCursor("Invalid cursor.")
+        stmt = stmt.where(
+            or_(
+                Chore.name > key[0],
+                and_(Chore.name == key[0], Chore.id > key[1]),
+            )
+        )
+    keys = list(
+        session.execute(
+            stmt.order_by(Chore.name.asc(), Chore.id.asc()).limit(limit + 1)
+        ).all()
+    )
+    page_keys = keys[:limit]
+    page_ids = [row.id for row in page_keys]
+    rows_by_id = {
+        row.id: row
+        for row in session.scalars(select(Chore).where(Chore.id.in_(page_ids))).all()
+    }
+    rows = [rows_by_id[chore_id] for chore_id in page_ids]
+    next_cursor = None
+    if len(keys) > limit and page_keys:
+        last = page_keys[-1]
+        next_cursor = encode_cursor(scope=scope, key=[last.name, last.id])
+    return ChorePage(rows=rows, next_cursor=next_cursor)
 
 
 def create_household_chore(
@@ -285,5 +339,6 @@ __all__ = [
     "create_household_chore",
     "get_household_chore_or_404",
     "list_household_chores",
+    "page_household_chores",
     "update_household_chore",
 ]

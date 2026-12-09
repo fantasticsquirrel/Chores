@@ -11,15 +11,19 @@ import type {
 } from "../models/children";
 import type {
   Chore,
+  ChoresPage,
   CreateChoreRequest,
   EligibleChore,
   ListChoresParams,
+  ListChoresPageParams,
   ListEligibleChoresParams,
   ListSubmissionsParams,
+  ListSubmissionsPageParams,
   SubmissionItemDecisionRequest,
   SubmissionRequest,
   SubmissionResponse,
   SubmissionReview,
+  SubmissionsPage,
   UpdateChoreRequest,
 } from "../models/chores";
 import type {
@@ -42,6 +46,7 @@ import type {
   UpsertHomeschoolDayCommentRequest,
   UpsertHomeschoolGradeRequest,
 } from "../models/homeschool";
+import type { ParentToday, TodaySectionKey } from "../models/today";
 import { FamilyNotificationApiEndpoints } from "./notifications";
 
 export abstract class FamilyCoreApiEndpoints extends FamilyNotificationApiEndpoints {
@@ -53,8 +58,14 @@ export abstract class FamilyCoreApiEndpoints extends FamilyNotificationApiEndpoi
     return this.post<Child, CreateChildRequest>("/children", payload);
   }
 
-  async updateChild(childId: number, payload: UpdateChildRequest): Promise<Child> {
-    return this.patch<Child, UpdateChildRequest>(`/children/${childId}`, payload);
+  async updateChild(
+    childId: number,
+    payload: UpdateChildRequest,
+  ): Promise<Child> {
+    return this.patch<Child, UpdateChildRequest>(
+      `/children/${childId}`,
+      payload,
+    );
   }
 
   async createChildAccount(
@@ -262,6 +273,10 @@ export abstract class FamilyCoreApiEndpoints extends FamilyNotificationApiEndpoi
     return this.get<Chore[]>("/chores", params);
   }
 
+  async listChoresPage(params: ListChoresPageParams): Promise<ChoresPage> {
+    return this.get<ChoresPage>("/chores/page", params);
+  }
+
   async createChore(payload: CreateChoreRequest): Promise<Chore> {
     return this.post<Chore, CreateChoreRequest>("/chores", payload);
   }
@@ -279,6 +294,17 @@ export abstract class FamilyCoreApiEndpoints extends FamilyNotificationApiEndpoi
 
   async listMyParentTasks(date: string): Promise<Chore[]> {
     return this.get<Chore[]>("/chores/me/today", { date });
+  }
+
+  async getParentToday(
+    section?: TodaySectionKey,
+    options?: RequestOptions,
+  ): Promise<ParentToday> {
+    return this.get<ParentToday>(
+      "/parent/today",
+      section === undefined ? undefined : { section },
+      options,
+    );
   }
 
   async completeParentTask(choreId: number, date: string): Promise<void> {
@@ -309,10 +335,7 @@ export abstract class FamilyCoreApiEndpoints extends FamilyNotificationApiEndpoi
   async listEligibleChores(
     params: ListEligibleChoresParams,
   ): Promise<EligibleChore[]> {
-    return this.get<EligibleChore[]>(
-      "/children/me/eligible-chores",
-      params,
-    );
+    return this.get<EligibleChore[]>("/children/me/eligible-chores", params);
   }
 
   async createSubmission(
@@ -330,6 +353,12 @@ export abstract class FamilyCoreApiEndpoints extends FamilyNotificationApiEndpoi
     params: ListSubmissionsParams = {},
   ): Promise<SubmissionReview[]> {
     return this.get<SubmissionReview[]>("/submissions", params);
+  }
+
+  async listSubmissionsPage(
+    params: ListSubmissionsPageParams = {},
+  ): Promise<SubmissionsPage> {
+    return this.get<SubmissionsPage>("/submissions/page", params);
   }
 
   async approveSubmission(submissionId: number): Promise<SubmissionReview> {

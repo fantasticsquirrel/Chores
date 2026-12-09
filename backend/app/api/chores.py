@@ -9,15 +9,17 @@ from app.api.dependencies import get_db_session, require_module_access
 from app.models.enums import UserRole
 from app.models.identity import User
 from app.modules import MODULE_CHORES
-from app.schemas.chores import ChoreResponse, CreateChoreRequest, UpdateChoreRequest
+from app.schemas.chores import ChorePageResponse, ChoreResponse, CreateChoreRequest, UpdateChoreRequest
 from app.services.chores.management import (
     archive_household_chore,
     create_household_chore,
     list_household_chores,
+    page_household_chores,
     update_household_chore,
 )
 from app.services.chores.parent_tasks import complete_parent_chore, list_due_parent_chores
-from app.services.chores.serialization import serialize_chore
+from app.services.chores.serialization import serialize_chore, serialize_chores
+from app.services.keyset_pagination import InvalidCursor
 
 router = APIRouter(prefix="/chores", tags=["chores"])
 _REQUIRE_CHORES_PARENT = require_module_access(MODULE_CHORES, UserRole.PARENT, UserRole.PARENT_ADMIN)
@@ -37,7 +39,39 @@ def list_chores(
 ) -> list[ChoreResponse]:
     _require_household_scope(household_id, user)
     chores = list_household_chores(session, household_id, active_only=active_only)
-    return [serialize_chore(session, chore) for chore in chores]
+    responses: list[ChoreResponse] = []
+    for offset in range(0, len(chores), 200):
+        responses.extend(serialize_chores(session, chores[offset : offset + 200]))
+    return responses
+
+
+@router.get("/page", response_model=ChorePageResponse)
+def list_chores_page(
+    household_id: int = Query(gt=0),
+    active_only: bool = Query(default=True),
+    cursor: str | None = Query(default=None, min_length=1, max_length=2048),
+    limit: int = Query(default=20, ge=1, le=50),
+    session: Session = Depends(get_db_session),
+    user: User = Depends(_REQUIRE_CHORES_PARENT),
+) -> ChorePageResponse:
+    _require_household_scope(household_id, user)
+    try:
+        page = page_household_chores(
+            session,
+            household_id,
+            active_only=active_only,
+            cursor=cursor,
+            limit=limit,
+        )
+    except InvalidCursor as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid cursor.",
+        ) from exc
+    return ChorePageResponse(
+        items=serialize_chores(session, page.rows),
+        next_cursor=page.next_cursor,
+    )
 
 
 @router.post("", response_model=ChoreResponse, status_code=status.HTTP_201_CREATED)

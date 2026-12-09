@@ -63,6 +63,7 @@ class Recipe(TimestampMixin, Base):
         CheckConstraint("servings IS NULL OR servings > 0", name="recipe_servings_positive"),
         CheckConstraint("yield_quantity IS NULL OR yield_quantity > 0", name="recipe_yield_quantity_positive"),
         CheckConstraint("rating IS NULL OR (rating >= 1 AND rating <= 5)", name="recipe_rating_range"),
+        Index("ix_recipes_household_title_id", "household_id", "title", "id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -90,6 +91,9 @@ class Recipe(TimestampMixin, Base):
 
 class RecipeCategoryLink(Base):
     __tablename__ = "recipe_category_links"
+    __table_args__ = (
+        Index("ix_recipe_category_links_category_recipe", "category_id", "recipe_id"),
+    )
 
     recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True)
     category_id: Mapped[int] = mapped_column(ForeignKey("recipe_categories.id", ondelete="CASCADE"), primary_key=True)
@@ -97,6 +101,9 @@ class RecipeCategoryLink(Base):
 
 class RecipeTagLink(Base):
     __tablename__ = "recipe_tag_links"
+    __table_args__ = (
+        Index("ix_recipe_tag_links_tag_recipe", "tag_id", "recipe_id"),
+    )
 
     recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True)
     tag_id: Mapped[int] = mapped_column(ForeignKey("recipe_tags.id", ondelete="CASCADE"), primary_key=True)
@@ -173,5 +180,4 @@ class RecipeFeedback(TimestampMixin, Base):
     rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
     verdict: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     notes: Mapped[str] = mapped_column(String(2000), nullable=False, default="")
-
 

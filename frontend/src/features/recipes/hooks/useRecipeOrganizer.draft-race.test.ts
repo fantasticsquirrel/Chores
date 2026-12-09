@@ -6,7 +6,7 @@ const recipe: RecipeDetail = {
   id: 10,
   household_id: 7,
   owner_user_id: 2,
-  creator_email: "parent@example.com",
+  creator_label: "Parent #1",
   parent_recipe_id: null,
   title: "Pancakes",
   description: "Weekend breakfast",
@@ -57,21 +57,43 @@ const recipe: RecipeDetail = {
   feedback: [],
 };
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 it("does not erase a replacement draft when an earlier recipe save finishes", async () => {
-  vi.spyOn(apiClient, "listRecipes").mockResolvedValue([]);
+  vi.spyOn(apiClient, "listRecipesPage").mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  });
   vi.spyOn(apiClient, "listRecipeCategories").mockResolvedValue([]);
   vi.spyOn(apiClient, "listRecipeTags").mockResolvedValue([]);
   let resolve!: (value: RecipeDetail) => void;
-  vi.spyOn(apiClient, "createRecipe").mockImplementation(() => new Promise((done) => { resolve = done; }));
+  vi.spyOn(apiClient, "createRecipe").mockImplementation(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
   const { result } = renderHook(() => useRecipeOrganizer());
   await waitFor(() => expect(result.current.loaded).toBe(true));
-  act(() => result.current.setPayload((value) => ({ ...value, title: "First draft" })));
+  act(() =>
+    result.current.setPayload((value) => ({ ...value, title: "First draft" })),
+  );
   let pending!: Promise<RecipeDetail | null>;
-  act(() => { pending = result.current.createRecipe(); });
+  act(() => {
+    pending = result.current.createRecipe();
+  });
   // Back/Cancel can dismiss the task while the request is pending. A reopened
   // task can be edited before the original server response returns.
-  act(() => result.current.setPayload((value) => ({ ...value, title: "Replacement draft" })));
-  await act(async () => { resolve(recipe); await pending; });
+  act(() =>
+    result.current.setPayload((value) => ({
+      ...value,
+      title: "Replacement draft",
+    })),
+  );
+  await act(async () => {
+    resolve(recipe);
+    await pending;
+  });
   expect(result.current.payload.title).toBe("Replacement draft");
 });

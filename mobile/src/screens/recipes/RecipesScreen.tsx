@@ -30,6 +30,8 @@ function Cookbook({ session, canManage, canReadChildren, onViewChanged }: { sess
   const mounted = useRef(true);
   const locked = useRef(false);
   const retry = useRef<(() => void) | null>(null);
+  const recipeRequestId = useRef(0);
+  const recipeCursors = useRef<Array<string | undefined>>([undefined]);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -39,7 +41,11 @@ function Cookbook({ session, canManage, canReadChildren, onViewChanged }: { sess
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [available, setAvailable] = useState<RecipeSummary[]>([]);
+  const [relationLoad, setRelationLoad] = useState(0);
+  const [relationError, setRelationError] = useState(false);
   const [categories, setCategories] = useState<RecipeCategory[]>([]);
   const [tags, setTags] = useState<RecipeTag[]>([]);
   const [children, setChildren] = useState<Child[]>([]);
@@ -86,16 +92,41 @@ function Cookbook({ session, canManage, canReadChildren, onViewChanged }: { sess
     }
   }
 
-  async function refreshRecipes(current: Current, params = applied) {
-    const rows = await apiClient.listRecipes(params);
-    if (!current()) return;
-    setRecipes(rows); setLoaded(true);
-    // The component picker is not restricted to the current cookbook filter.
-    if (!params.query && !params.category_id && !params.tag_id && !params.favorite && params.min_rating == null && !params.ingredient) setAvailable(rows);
+  async function refreshRecipes(
+    current: Current,
+    params = applied,
+    cursor?: string,
+    targetPage = 0,
+  ) {
+    const request = ++recipeRequestId.current;
+    if (targetPage === 0) recipeCursors.current = [undefined];
+    const page = await apiClient.listRecipesPage({ ...params, limit: 20, cursor });
+    if (!current() || request !== recipeRequestId.current) return;
+    setRecipes(page.items); setNextCursor(page.next_cursor); setPageIndex(targetPage); setLoaded(true);
   }
 
   function load() {
     void run(current => refreshRecipes(current), load);
+  }
+
+  function nextPage() {
+    if (locked.current || nextCursor === null) return;
+    const targetPage = pageIndex + 1;
+    recipeCursors.current = [...recipeCursors.current.slice(0, targetPage), nextCursor];
+    void run(
+      current => refreshRecipes(current, applied, nextCursor, targetPage),
+      () => { void run(current => refreshRecipes(current, applied, nextCursor, targetPage)); },
+    );
+  }
+
+  function previousPage() {
+    if (locked.current || pageIndex === 0) return;
+    const targetPage = pageIndex - 1;
+    const cursor = recipeCursors.current[targetPage];
+    void run(
+      current => refreshRecipes(current, applied, cursor, targetPage),
+      () => { void run(current => refreshRecipes(current, applied, cursor, targetPage)); },
+    );
   }
 
   async function loadTaxonomy() {
@@ -159,13 +190,21 @@ function Cookbook({ session, canManage, canReadChildren, onViewChanged }: { sess
     if (!canManage || locked.current || (mode === 'edit' && !canEditDetail) || (mode === 'variant' && !canWriteDetail)) return;
     setPayload(mode === 'new' ? emptyPayload() : { ...payloadFromRecipe(detail!), ...(mode === 'variant' ? { title: `${detail!.title} variant`, parent_recipe_id: detail!.id } : {}) });
     setEditor(mode); setToolsOpen(false); setError(''); setNotice('');
-    if (applied.query || applied.category_id || applied.tag_id || applied.favorite || applied.min_rating != null || applied.ingredient) {
-      void run(async current => {
-        const all = await apiClient.listRecipes({ active_only: true });
-        if (current()) setAvailable(all);
-      }, () => startEditor(mode));
-    }
   }
+
+  // Component choices span the whole cookbook. Their legacy lookup must not
+  // lock Back/Save or reset an in-progress draft when retried.
+  useEffect(() => {
+    if (!editor) return;
+    let active = true;
+    setAvailable([]);
+    setRelationError(false);
+    void apiClient.listRecipes({ active_only: true }).then(
+      rows => { if (active) setAvailable(rows); },
+      () => { if (active) setRelationError(true); },
+    );
+    return () => { active = false; };
+  }, [editor, relationLoad]);
 
   function saveRecipe() {
     if (!canManage || !editor || !payload.title.trim() || (editor === 'edit' && !canEditDetail) || (editor === 'variant' && !canWriteDetail)) return;
@@ -301,6 +340,7 @@ function Cookbook({ session, canManage, canReadChildren, onViewChanged }: { sess
     {!!error && <View><Text accessibilityRole="alert">{error}</Text>{retry.current && <ActionButton label="Retry" disabled={busy} onPress={() => retry.current?.()} />}</View>}
     {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
     {!!taxonomyError && <View><Text accessibilityRole="alert">{taxonomyError}</Text><ActionButton label="Retry categories and tags" variant="secondary" onPress={() => void loadTaxonomy()} /></View>}
+    {editor && relationError && <View><Text accessibilityRole="alert">Sub-recipe choices could not load.</Text><ActionButton label="Retry sub-recipes" variant="secondary" onPress={() => setRelationLoad(value => value + 1)} /></View>}
     {editor ? <RecipeEditor payload={payload} setPayload={setPayload} categories={categories} tags={tags} available={available} recipeId={editor === 'new' ? undefined : detail?.id} busy={busy} submitLabel={editor === 'edit' ? 'Save Changes' : editor === 'variant' ? 'Save Variant' : 'Save Recipe'} onSave={saveRecipe} onCancel={() => { back(); }} />
       : importing ? <SectionCard title="Import Recipe">
         <Text>Paste a recipe website URL to import ingredients, instructions and source attribution.</Text>
@@ -414,11 +454,15 @@ function Cookbook({ session, canManage, canReadChildren, onViewChanged }: { sess
             <ActionButton label="Import Recipe" variant="secondary" disabled={busy} onPress={() => setImporting(true)} />
           </View>}
         </SectionCard>
-        {loaded && !busy && !error && !recipes.length && <Text>{applied.query || applied.category_id || applied.tag_id || applied.favorite || applied.min_rating != null || applied.ingredient ? 'No recipes match these filters. Clear filters to browse your cookbook.' : canManage ? 'Your cookbook is empty. Add or import your first recipe.' : 'Your cookbook is empty. Ask a parent with management access to add a recipe.'}</Text>}
+        {loaded && !busy && !error && !recipes.length && <Text>{pageIndex > 0 ? 'No recipes on this page. Go back to see earlier recipes.' : applied.query || applied.category_id || applied.tag_id || applied.favorite || applied.min_rating != null || applied.ingredient ? 'No recipes match these filters. Clear filters to browse your cookbook.' : canManage ? 'Your cookbook is empty. Add or import your first recipe.' : 'Your cookbook is empty. Ask a parent with management access to add a recipe.'}</Text>}
         {recipes.map(recipe => <SectionCard key={recipe.id} title={recipe.title} subtitle={recipe.description}>
           <Text>{recipe.ingredient_count} ingredients · {recipe.servings ?? '—'} servings</Text>
           <ActionButton label={`Open ${recipe.title}`} variant="secondary" disabled={busy} onPress={() => openRecipe(recipe.id)} />
         </SectionCard>)}
+        {(recipes.length > 0 || pageIndex > 0) && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <ActionButton label="Previous page" variant="secondary" disabled={busy || pageIndex === 0} onPress={previousPage} />
+          <ActionButton label="Next page" variant="secondary" disabled={busy || nextCursor === null} onPress={nextPage} />
+        </View>}
         <ActionButton label="Backup & Restore" variant="secondary" disabled={busy} onPress={() => setBackup(value => !value)} />
         {backup && <SectionCard title="Backup & Restore">
           <Text>Export and share a portable JSON backup. This is not a PDF.</Text>

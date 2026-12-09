@@ -61,6 +61,74 @@ def snapshot():
                 for name, ddl in tables}
 
 
+def notification_delivery_indexes():
+    with sqlite3.connect(os.environ['DATABASE_URL'].removeprefix('sqlite:///')) as c:
+        indexes = {}
+        for _, name, unique, origin, partial in c.execute(
+                'PRAGMA index_list("notification_delivery_attempts")'):
+            quoted_name = '"' + name.replace('"', '""') + '"'
+            columns = tuple(row[2] for row in c.execute(f'PRAGMA index_info({quoted_name})'))
+            indexes[name] = (unique, columns, origin, partial)
+        return indexes
+
+
+def assert_notification_delivery_lease_upgrade(previous, current, previous_indexes, current_indexes):
+    """Accept only the web-push lease column/index additions at current head."""
+    assert 'lease_token' not in previous['columns']
+    assert 'lease_token' not in previous['ddl']
+    assert current['columns'].count('lease_token') == 1
+    lease_position = current['columns'].index('lease_token')
+    assert current['columns'][:lease_position] + current['columns'][lease_position + 1:] == previous['columns']
+
+    added_column_sql = ', lease_token VARCHAR(64)'
+    assert current['ddl'].count(added_column_sql) == 1
+    assert current['ddl'].replace(added_column_sql, '', 1) == previous['ddl']
+
+    assert len(current['rows']) == len(previous['rows'])
+    for old_row, new_row in zip(previous['rows'], current['rows'], strict=True):
+        assert new_row[:lease_position] + new_row[lease_position + 1:] == old_row
+        assert new_row[lease_position] is None
+
+    additions = {
+        'uq_notification_delivery_attempts_lease_token': (1, ('lease_token',), 'c', 0),
+        'ix_notification_delivery_attempts_queue_claim': (
+            0, ('channel', 'status', 'attempted_at'), 'c', 0),
+    }
+    assert not additions.keys() & previous_indexes.keys()
+    assert current_indexes == previous_indexes | additions
+
+
+def seed_historic_notification_attempt():
+    """Give the shared lease assertion a populated pre-lease row to preserve."""
+    with sqlite3.connect(os.environ['DATABASE_URL'].removeprefix('sqlite:///')) as c:
+        c.execute('PRAGMA foreign_keys=ON')
+        user_id, household_id = c.execute(
+            'SELECT id, household_id FROM users ORDER BY id LIMIT 1').fetchone()
+        c.execute(
+            """INSERT INTO notifications
+               (id, household_id, user_id, child_id, module_key, category, severity,
+                title, body, link_url, read_at, expires_at, dedup_key, created_at,
+                in_app_visible)
+               VALUES (?, ?, ?, NULL, 'family-tree', 'audit', 'info',
+                       'Historic queue sentinel', 'Synthetic pre-lease notification', '',
+                       NULL, NULL, 'historic-lease-upgrade-sentinel',
+                       '2001-02-03 04:05:06', 1)""",
+            (8_100_001, household_id, user_id),
+        )
+        expected = (
+            8_100_001, 8_100_001, 'push:historic', 'dead',
+            '2001-02-03 04:05:06', 'historic-pre-lease-attempt',
+        )
+        c.execute(
+            """INSERT INTO notification_delivery_attempts
+               (id, notification_id, channel, status, attempted_at, error_message)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            expected,
+        )
+        assert c.execute(
+            'SELECT * FROM notification_delivery_attempts WHERE id = 8100001').fetchone() == expected
+
+
 def seed(directory, evidence):
     # Import exclusively from the verified predecessor's backend/tests.
     import test_family_tree_api as fixture
@@ -146,6 +214,7 @@ def verify(directory, start):
             login(c, 'replacement@example.test' if info['evidence'] == 'deleted' else 'other@example.test')
             revision = c.get(BASE + '/').json()['graph_revision']
             fresh_imported = append(c, fresh, revision, 'fresh-26-import')
+    seed_historic_notification_attempt()
     before = snapshot()
     command.upgrade(cfg(), '20261013_0028')
     with sqlite3.connect(os.environ['DATABASE_URL'].removeprefix('sqlite:///')) as c:
@@ -173,8 +242,10 @@ def verify(directory, start):
     with sqlite3.connect(os.environ['DATABASE_URL'].removeprefix('sqlite:///')) as c:
         assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0] == '20261013_0028'
     # Keep the original repair boundary exact, then check the additive new head.
+    old_delivery_indexes = notification_delivery_indexes()
     command.upgrade(cfg(), 'head')
     newest = snapshot()
+    new_delivery_indexes = notification_delivery_indexes()
     retained = {'homeschool_courses', 'homeschool_lessons', 'homeschool_course_assignments', 'homeschool_lesson_progress'}
     assert set(newest) == set(after) | retained | {"discovery_exploration_access", "discovery_packages", "discovery_package_versions", "discovery_package_grants"}
     for table, old in after.items():
@@ -192,6 +263,10 @@ def verify(directory, start):
             else:
                 assert len(records) <= 1
                 assert all(row['key'] == 'discovery-lab' and row['enabled'] == 1 for row in records)
+        elif table == 'notification_delivery_attempts':
+            assert old['rows'], 'The synthetic pre-lease attempt must exercise row preservation.'
+            assert_notification_delivery_lease_upgrade(
+                old, newest[table], old_delivery_indexes, new_delivery_indexes)
         else:
             assert newest[table] == old, table
     for table in ('discovery_exploration_access', 'discovery_packages', 'discovery_package_versions', 'discovery_package_grants'):

@@ -1,4 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import {
   Navigate,
   NavLink,
@@ -6,7 +13,6 @@ import {
   Route,
   Routes,
   useLocation,
-  useNavigate,
 } from "react-router-dom";
 
 import { FamilyTreePage } from "./pages/FamilyTreePage";
@@ -32,7 +38,6 @@ import { NotificationsPage } from "./pages/NotificationsPage";
 import { AuthProvider } from "./auth/AuthContext";
 import { useAuth } from "./auth/useAuth";
 import { type UserRole, apiClient } from "./api";
-import { formatApiError } from "./lib/errors";
 import {
   getWebModuleDestination,
   hasWebModuleGuard,
@@ -252,8 +257,42 @@ function ModuleProtectedRoute({
   return <Outlet />;
 }
 
+function SessionBoundary(): ReactElement {
+  const { status, refreshModuleAccess } = useAuth();
+
+  if (status === "loading") {
+    return (
+      <Card as="section" aria-live="polite">
+        <h1>Loading</h1>
+        <p>Preparing a secure session.</p>
+      </Card>
+    );
+  }
+
+  if (status === "error") {
+    return (
+      <Card as="section">
+        <h1>Session Unavailable</h1>
+        <InlineNotice variant="error">
+          We could not verify this session and its module access. No household
+          data has been loaded.
+        </InlineNotice>
+        <Button
+          type="button"
+          onClick={() => {
+            void refreshModuleAccess().catch(() => undefined);
+          }}
+        >
+          Try Again
+        </Button>
+      </Card>
+    );
+  }
+
+  return <Outlet />;
+}
+
 function AppShell(): ReactElement {
-  const navigate = useNavigate();
   const location = useLocation();
   const moreRef = useRef<HTMLDetailsElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -265,7 +304,6 @@ function AppShell(): ReactElement {
   }, [location.key]);
   const { status, user, moduleKeys, logout } = useAuth();
   const [loggingOut, setLoggingOut] = useState(false);
-  const [logoutError, setLogoutError] = useState<string | null>(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const visibleNavItems =
     status === "authenticated" && user !== null
@@ -298,13 +336,11 @@ function AppShell(): ReactElement {
 
   async function handleLogout(): Promise<void> {
     setLoggingOut(true);
-    setLogoutError(null);
 
     try {
       await logout();
-      navigate("/login", { replace: true });
-    } catch (error: unknown) {
-      setLogoutError(formatApiError(error));
+    } catch {
+      // AuthContext publishes a retryable fail-closed state.
     } finally {
       setLoggingOut(false);
     }
@@ -312,17 +348,21 @@ function AppShell(): ReactElement {
 
   return (
     <div className="app-shell">
-      <div className="background-orb orb-one" />
-      <div className="background-orb orb-two" />
-      <header className="top-bar glass-card app-brand-bar">
-        <h2>Family Manager</h2>
-        {status === "authenticated" && user !== null ? (
-          <div className="app-brand-session">
-            <span>Signed in as {user.email}</span>
-            <ThemePicker compact />
-          </div>
-        ) : null}
-      </header>
+      {status === "authenticated" || status === "anonymous" ? (
+        <>
+          <div className="background-orb orb-one" />
+          <div className="background-orb orb-two" />
+          <header className="top-bar glass-card app-brand-bar">
+            <h2>Family Manager</h2>
+            {status === "authenticated" && user !== null ? (
+              <div className="app-brand-session">
+                <span>Signed in as {user.email}</span>
+                <ThemePicker compact />
+              </div>
+            ) : null}
+          </header>
+        </>
+      ) : null}
       <div
         className={`workspace-layout${status === "authenticated" ? " workspace-layout--authenticated" : ""}`}
       >
@@ -387,11 +427,6 @@ function AppShell(): ReactElement {
           </aside>
         ) : null}
         <div className="workspace-main">
-          {logoutError !== null ? (
-            <InlineNotice variant="error">
-              Could not sign out: {logoutError}
-            </InlineNotice>
-          ) : null}
           <main className="content-grid" ref={mainRef} tabIndex={-1}>
             <Outlet key={`${user?.household_id ?? "none"}:${user?.id ?? "none"}`} />
           </main>
@@ -416,6 +451,7 @@ function HouseholdApp(): ReactElement {
       <AuthProvider>
         <Routes>
           <Route element={<AppShell />}>
+            <Route element={<SessionBoundary />}>
             <Route path="/" element={<PublicEntryRoute login={false} />} />
             <Route path="/login" element={<PublicEntryRoute login />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -482,11 +518,15 @@ function HouseholdApp(): ReactElement {
                   path="/parent/dashboard"
                   element={<ParentDashboardPage />}
                 />
-                <Route path="/family-tree" element={<FamilyTreePage />} />
                 <Route
-                  path="/family-tree/people/:personId"
-                  element={<FamilyTreePage />}
-                />
+                  element={<ModuleProtectedRoute moduleKey="family-tree" />}
+                >
+                  <Route path="/family-tree" element={<FamilyTreePage />} />
+                  <Route
+                    path="/family-tree/people/:personId"
+                    element={<FamilyTreePage />}
+                  />
+                </Route>
                 <Route element={<ModuleProtectedRoute moduleKey="chores" />}>
                   <Route
                     path="/board"
@@ -556,6 +596,7 @@ function HouseholdApp(): ReactElement {
                 />
               </Route>
               <Route path="*" element={<NotFoundPage />} />
+            </Route>
             </Route>
           </Route>
         </Routes>

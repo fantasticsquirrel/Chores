@@ -10,6 +10,12 @@ import type {
   HomeschoolSemester,
   HouseholdModuleAccess,
   ListChoresParams,
+  ListChoresPageParams,
+  ListRecipesPageParams,
+  ListSubmissionsPageParams,
+  ChoresPage,
+  RecipesPage,
+  SubmissionsPage,
   RecipeDetail,
   RecipeSummary,
   SetHouseholdModuleAccessRequest,
@@ -122,6 +128,18 @@ describe("shared API endpoint method contracts", () => {
     expectTypeOf<CoreHarness["listChores"]>().returns.resolves.toEqualTypeOf<
       Chore[]
     >();
+    expectTypeOf<CoreHarness["listChoresPage"]>()
+      .parameter(0)
+      .toEqualTypeOf<ListChoresPageParams>();
+    expectTypeOf<
+      CoreHarness["listChoresPage"]
+    >().returns.resolves.toEqualTypeOf<ChoresPage>();
+    expectTypeOf<CoreHarness["listSubmissionsPage"]>()
+      .parameter(0)
+      .toEqualTypeOf<ListSubmissionsPageParams | undefined>();
+    expectTypeOf<
+      CoreHarness["listSubmissionsPage"]
+    >().returns.resolves.toEqualTypeOf<SubmissionsPage>();
     expectTypeOf<
       CoreHarness["listHomeschoolSemesters"]
     >().returns.resolves.toEqualTypeOf<HomeschoolSemester[]>();
@@ -134,6 +152,12 @@ describe("shared API endpoint method contracts", () => {
     expectTypeOf<RecipeHarness["listRecipes"]>().returns.resolves.toEqualTypeOf<
       RecipeSummary[]
     >();
+    expectTypeOf<RecipeHarness["listRecipesPage"]>()
+      .parameter(0)
+      .toEqualTypeOf<ListRecipesPageParams | undefined>();
+    expectTypeOf<
+      RecipeHarness["listRecipesPage"]
+    >().returns.resolves.toEqualTypeOf<RecipesPage>();
     expectTypeOf<RecipeHarness["createRecipe"]>()
       .parameter(0)
       .toEqualTypeOf<CreateRecipeRequest>();

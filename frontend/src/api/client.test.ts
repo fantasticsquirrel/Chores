@@ -562,6 +562,54 @@ describe("ApiClient", () => {
     );
   });
 
+  it("serializes bounded opaque-cursor list page requests", async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ items: [], next_cursor: null }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    const client = new ApiClient({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await client.listSubmissionsPage({
+      status: "PENDING",
+      limit: 10,
+      cursor: "submission/after=8",
+    });
+    await client.listChoresPage({
+      household_id: 7,
+      active_only: false,
+      limit: 20,
+      cursor: "chore/after=21",
+    });
+    await client.listRecipesPage({
+      query: "soup",
+      favorite: true,
+      limit: 12,
+      cursor: "recipe/after=13",
+    });
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/chore-api/submissions/page?status=PENDING&limit=10&cursor=submission%2Fafter%3D8",
+      expect.objectContaining({ method: "GET", credentials: "include" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/chore-api/chores/page?household_id=7&active_only=false&limit=20&cursor=chore%2Fafter%3D21",
+      expect.objectContaining({ method: "GET", credentials: "include" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "/chore-api/recipes/page?query=soup&favorite=true&limit=12&cursor=recipe%2Fafter%3D13",
+      expect.objectContaining({ method: "GET", credentials: "include" }),
+    );
+  });
+
   it("serializes approve-all and per-item decision submission actions", async () => {
     const fetchMock = vi.fn();
     fetchMock
@@ -1211,11 +1259,41 @@ describe("ApiClient", () => {
   it("calls recipe endpoints with parent-scoped paths", async () => {
     const fetchMock = vi.fn();
     fetchMock
-      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 1, household_id: 1, owner_user_id: 1, name: "Dinner", color: "#f97316" }), { status: 201, headers: { "Content-Type": "application/json" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ recipe_id: 10, base_servings: 4, target_servings: 8, factor: 2, warnings: [], ingredients: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 1,
+            household_id: 1,
+            owner_user_id: 1,
+            name: "Dinner",
+            color: "#f97316",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            recipe_id: 10,
+            base_servings: 4,
+            target_servings: 8,
+            factor: 2,
+            warnings: [],
+            ingredients: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
 
-    const client = new ApiClient({ fetchImpl: fetchMock as unknown as typeof fetch });
+    const client = new ApiClient({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
     await client.listRecipes({ query: "pancake", favorite: true });
     await client.createRecipeCategory({ name: "Dinner", color: "#f97316" });
     await client.scaleRecipe(10, { targetServings: 8, scaleFactor: 2 });
@@ -1228,7 +1306,10 @@ describe("ApiClient", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       "/chore-api/recipes/categories",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Dinner", color: "#f97316" }) }),
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ name: "Dinner", color: "#f97316" }),
+      }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,

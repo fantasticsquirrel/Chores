@@ -48,7 +48,7 @@ function revocableWrapper() {
 }
 function arrangeChores() {
   jest.spyOn(apiClient, "listChildren").mockResolvedValue([child]);
-  jest.spyOn(apiClient, "listChores").mockResolvedValue([chore]);
+  jest.spyOn(apiClient, "listChoresPage").mockResolvedValue({ items: [chore], next_cursor: null });
   jest.spyOn(apiClient, "listMyParentTasks").mockResolvedValue([{ ...chore, name: "Call plumber", owner_user_id: 2 }]);
   jest.spyOn(apiClient, "listEligibleChores").mockResolvedValue([eligible]);
 }
@@ -208,10 +208,10 @@ describe("native module view-only permissions", () => {
   });
 
   it("allows review refresh but blocks all review decisions including direct dispatch", async () => {
-    jest.spyOn(apiClient, "listSubmissions").mockResolvedValue([{
+    jest.spyOn(apiClient, "listSubmissionsPage").mockResolvedValue({ items: [{
       id: 20, child_id: 3, child_name: "Mia", for_date: "2026-09-01", status: "PENDING",
       items: [{ id: 21, chore_id: 11, chore_name: "Laundry", chore_reward_cents: 100, status: "PENDING" }],
-    }]);
+    }], next_cursor: null });
     const approve = jest.spyOn(apiClient, "approveSubmission");
     const decide = jest.spyOn(apiClient, "decideSubmissionItem");
     const view = render(wrap(<ParentReviewScreen />));

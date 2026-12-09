@@ -15,6 +15,7 @@
     "./modules": "./src/modules.ts",
     "./ops-endpoints": "./src/ops-endpoints.ts",
     "./ops-models": "./src/ops-models.ts",
+    "./today": "./src/today.ts",
     "./discovery-models/*": "./src/discovery-models/*.ts"
   }
 }

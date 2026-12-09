@@ -34,6 +34,8 @@ export type UseRecipeOrganizerResult = {
   loading: boolean;
   loaded: boolean;
   hasAppliedFilters: boolean;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
   taxonomyError: string | null;
   retryTaxonomy: () => Promise<void>;
   resetFilters: () => Promise<void>;
@@ -48,9 +50,13 @@ export type UseRecipeOrganizerResult = {
   ingredient: string;
   message: string | null;
   minRating: string;
+  nextPage: () => void;
+  pageNumber: number;
   payload: CreateRecipeRequest;
   query: string;
   recipes: RecipeSummary[];
+  retry: () => Promise<void>;
+  previousPage: () => void;
   refresh: () => Promise<void>;
   setBackupJson: (value: string) => void;
   setCategoryId: (value: string) => void;
@@ -79,6 +85,8 @@ const EMPTY_FILTERS: RecipeFilters = {
   tag_id: undefined,
 };
 
+const RECIPES_PAGE_LIMIT = 12;
+
 export function useRecipeOrganizer(
   workflowKey = "cookbook",
   canManage = true,
@@ -103,10 +111,15 @@ export function useRecipeOrganizer(
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [hasAppliedFilters, setHasAppliedFilters] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [pageNumber, setPageNumber] = useState(1);
   const [taxonomyError, setTaxonomyError] = useState<string | null>(null);
   const mounted = useRef(true);
   const request = useRef(0);
   const taxonomyRequest = useRef(0);
+  const pageIndex = useRef(0);
+  const pageCursors = useRef<Array<string | undefined>>([undefined]);
+  const appliedFilters = useRef<RecipeFilters>(EMPTY_FILTERS);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
@@ -126,31 +139,38 @@ export function useRecipeOrganizer(
     workflowKey,
     canManage,
   };
-  const latestFilters = useRef(EMPTY_FILTERS);
   useEffect(() => {
     setMutationError(null);
   }, [workflowKey]);
 
-  const loadRecipes = useCallback(async (filters: RecipeFilters) => {
-    const ticket = ++request.current;
-    setLoading(true);
-    setError(null);
-    setHasAppliedFilters(
-      Object.values(filters).some((value) => value !== undefined),
-    );
-    try {
-      const recipeRows = await apiClient.listRecipes(filters);
-      if (mounted.current && ticket === request.current) {
-        setRecipes(recipeRows);
-        setLoaded(true);
+  const loadRecipes = useCallback(
+    async (filters: RecipeFilters, cursor: string | undefined) => {
+      const ticket = ++request.current;
+      setLoading(true);
+      setError(null);
+      setHasAppliedFilters(
+        Object.values(filters).some((value) => value !== undefined),
+      );
+      try {
+        const page = await apiClient.listRecipesPage({
+          ...filters,
+          limit: RECIPES_PAGE_LIMIT,
+          cursor,
+        });
+        if (mounted.current && ticket === request.current) {
+          setRecipes(page.items);
+          setNextCursor(page.next_cursor);
+          setLoaded(true);
+        }
+      } catch (loadError: unknown) {
+        if (mounted.current && ticket === request.current)
+          setError(formatApiError(loadError));
+      } finally {
+        if (mounted.current && ticket === request.current) setLoading(false);
       }
-    } catch (loadError: unknown) {
-      if (mounted.current && ticket === request.current)
-        setError(formatApiError(loadError));
-    } finally {
-      if (mounted.current && ticket === request.current) setLoading(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   const loadTaxonomy = useCallback(async () => {
     const ticket = ++taxonomyRequest.current;
@@ -170,7 +190,11 @@ export function useRecipeOrganizer(
 
   useEffect(() => {
     mounted.current = true;
-    void loadRecipes(EMPTY_FILTERS);
+    pageIndex.current = 0;
+    pageCursors.current = [undefined];
+    appliedFilters.current = EMPTY_FILTERS;
+    setPageNumber(1);
+    void loadRecipes(EMPTY_FILTERS, undefined);
     void loadTaxonomy();
     const recipesGeneration = request;
     const taxonomyGeneration = taxonomyRequest;
@@ -188,7 +212,7 @@ export function useRecipeOrganizer(
     setTagId("");
     setFavoriteOnly(false);
     setMinRating("");
-    await loadRecipes(EMPTY_FILTERS);
+    await loadFirstPage(EMPTY_FILTERS);
   }
 
   function currentFilters(): RecipeFilters {
@@ -203,10 +227,52 @@ export function useRecipeOrganizer(
   }
 
   async function refresh(): Promise<void> {
-    await loadRecipes(currentFilters());
+    await loadFirstPage(currentFilters());
   }
 
-  latestFilters.current = currentFilters();
+  async function loadFirstPage(filters: RecipeFilters): Promise<void> {
+    pageIndex.current = 0;
+    pageCursors.current = [undefined];
+    appliedFilters.current = filters;
+    setPageNumber(1);
+    setNextCursor(null);
+    setRecipes([]);
+    await loadRecipes(filters, undefined);
+  }
+
+  async function retry(): Promise<void> {
+    await loadRecipes(
+      appliedFilters.current,
+      pageCursors.current[pageIndex.current],
+    );
+  }
+
+  function nextPage(): void {
+    if (loading || nextCursor === null) return;
+    const nextIndex = pageIndex.current + 1;
+    pageCursors.current = [
+      ...pageCursors.current.slice(0, nextIndex),
+      nextCursor,
+    ];
+    pageIndex.current = nextIndex;
+    setPageNumber(nextIndex + 1);
+    setNextCursor(null);
+    setRecipes([]);
+    void loadRecipes(appliedFilters.current, nextCursor);
+  }
+
+  function previousPage(): void {
+    if (loading || pageIndex.current === 0) return;
+    const previousIndex = pageIndex.current - 1;
+    pageIndex.current = previousIndex;
+    setPageNumber(previousIndex + 1);
+    setNextCursor(null);
+    setRecipes([]);
+    void loadRecipes(
+      appliedFilters.current,
+      pageCursors.current[previousIndex],
+    );
+  }
 
   async function write<T>(
     operation: () => Promise<T>,
@@ -225,7 +291,12 @@ export function useRecipeOrganizer(
     try {
       const result = await operation();
       const currentBeforeRefresh = isCurrent();
-      if (mounted.current) await loadRecipes(latestFilters.current);
+      if (mounted.current) {
+        await loadRecipes(
+          appliedFilters.current,
+          pageCursors.current[pageIndex.current],
+        );
+      }
       // Only clear the submitted draft and return a navigation target if it
       // stayed current through both the write and the cookbook refresh.
       if (!currentBeforeRefresh || !isCurrent()) return null;
@@ -314,6 +385,8 @@ export function useRecipeOrganizer(
     loading,
     loaded,
     hasAppliedFilters,
+    hasNextPage: nextCursor !== null,
+    hasPreviousPage: pageNumber > 1,
     taxonomyError,
     retryTaxonomy: loadTaxonomy,
     resetFilters,
@@ -328,9 +401,13 @@ export function useRecipeOrganizer(
     ingredient,
     message,
     minRating,
+    nextPage,
+    pageNumber,
     payload,
     query,
     recipes,
+    retry,
+    previousPage,
     refresh,
     setBackupJson,
     setCategoryId,

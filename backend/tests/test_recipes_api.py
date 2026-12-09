@@ -13,6 +13,7 @@ from app.models import Child, Household, User
 from app.models.enums import UserRole
 from app.security import hash_password
 from app.security.csrf import CSRF_COOKIE_NAME, CSRF_HEADER_NAME
+from app.services.recipes.public_transport import PublicHttpResponse
 
 
 def _configure_test_settings(tmp_path: Path, monkeypatch) -> None:
@@ -169,14 +170,16 @@ def test_recipes_are_shared_with_household_but_editable_by_creator(tmp_path: Pat
         created = client.post("/chore-api/recipes", json=_recipe_payload(title="Family Pancakes"), headers=headers)
         assert created.status_code == 201
         recipe_id = created.json()["id"]
-        assert created.json()["creator_email"] == parent_one.email
+        assert created.json()["creator_label"] == f"Parent #{parent_one.id}"
+        assert "creator_email" not in created.json()
 
     with TestClient(app) as client:
         headers = _login(client, parent_two, password_two)
         listing = client.get("/chore-api/recipes")
         assert listing.status_code == 200
         assert [recipe["title"] for recipe in listing.json()] == ["Family Pancakes"]
-        assert listing.json()[0]["creator_email"] == parent_one.email
+        assert listing.json()[0]["creator_label"] == f"Parent #{parent_one.id}"
+        assert parent_one.email not in listing.text
         fetched = client.get(f"/chore-api/recipes/{recipe_id}")
         assert fetched.status_code == 200
         denied = client.put(f"/chore-api/recipes/{recipe_id}", json=_recipe_payload(title="Changed"), headers=headers)
@@ -314,29 +317,15 @@ def test_household_admin_can_edit_recipe_with_creator_metadata(tmp_path: Path, m
 def test_recipe_url_import_and_backup_roundtrip(tmp_path: Path, monkeypatch) -> None:
     _configure_test_settings(tmp_path, monkeypatch)
     parent, password = _create_user(email="parent@example.com")
+    html = b'''<html><script type="application/ld+json">{"@type":"Recipe","name":"Imported Soup","description":"Warm","recipeYield":"4 servings","recipeIngredient":["1 cup broth","2 carrots"],"recipeInstructions":[{"text":"Simmer everything."}]}</script></html>'''
 
-    class FakeResponse:
-        headers = {"content-type": "text/html; charset=utf-8"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args: object) -> None:
-            return None
-
-        def read(self, _: int) -> bytes:
-            return b'''<html><script type="application/ld+json">{"@type":"Recipe","name":"Imported Soup","description":"Warm","recipeYield":"4 servings","recipeIngredient":["1 cup broth","2 carrots"],"recipeInstructions":[{"text":"Simmer everything."}]}</script></html>'''
-
-    def fake_urlopen(*args: object, **kwargs: object) -> FakeResponse:
-        return FakeResponse()
+    def fake_transport_fetch(*args: object, **kwargs: object) -> PublicHttpResponse:
+        return PublicHttpResponse(status_code=200, body=html, charset="utf-8")
 
     monkeypatch.setattr(
-        "app.services.recipes.importer.socket.getaddrinfo",
-        lambda *_args, **_kwargs: [
-            (None, None, None, None, ("93.184.216.34", 443)),
-        ],
+        "app.services.recipes.importer.RECIPE_IMPORT_TRANSPORT.fetch",
+        fake_transport_fetch,
     )
-    monkeypatch.setattr("app.services.recipes.importer.urllib.request.urlopen", fake_urlopen)
 
     with TestClient(app) as client:
         headers = _login(client, parent, password)
@@ -465,7 +454,8 @@ def test_recipe_feedback_can_be_saved_for_each_parent_and_child(tmp_path: Path, 
             headers=headers,
         )
         assert parent_feedback.status_code == 200
-        assert parent_feedback.json()["reviewer_name"] == "other-parent@example.com"
+        assert parent_feedback.json()["reviewer_name"] == f"Parent #{other_parent.id}"
+        assert other_parent.email not in parent_feedback.text
 
         child_feedback = client.put(
             f"/chore-api/recipes/{recipe_id}/feedback",
@@ -488,6 +478,12 @@ def test_recipe_feedback_can_be_saved_for_each_parent_and_child(tmp_path: Path, 
             ("CHILD", 3, "Less spice next time."),
         ]
         assert detail.json()["feedback_summary"] == {"average_rating": 4, "rating_count": 2}
+
+        for response in (detail, client.get("/chore-api/recipes/backup")):
+            assert response.status_code == 200
+            assert "creator_email" not in response.text
+            assert parent.email not in response.text
+            assert other_parent.email not in response.text
 
         updated_child_feedback = client.put(
             f"/chore-api/recipes/{recipe_id}/feedback",
