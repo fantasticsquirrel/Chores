@@ -143,12 +143,14 @@ test("deployed chore smoke flow enforces login and supports parent/child/board a
   await expect(page).toHaveURL(/\/chore\/parent\/dashboard$/);
   await page.getByRole("link", { name: "Open Review" }).click();
   await expect(page).toHaveURL(/\/chore\/board$/);
-  await expect(submissionRow(page, fixture.child_name)).toBeVisible();
-  await submissionRow(page, fixture.child_name)
+  const reviewSubmissionRow = submissionRow(page, fixture.child_name);
+  await expect(reviewSubmissionRow).toBeVisible();
+  await reviewSubmissionRow
     .getByRole("button", { name: "Approve All" })
     .click();
+  await expect(reviewSubmissionRow).toHaveCount(0);
   await expect(
-    page.getByText("No pending submissions right now."),
+    page.getByText("No pending submissions on this page."),
   ).toBeVisible();
 });
 
