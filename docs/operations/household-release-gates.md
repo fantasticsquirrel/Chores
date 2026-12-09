@@ -37,6 +37,8 @@ Current evidence in this document: **none; HOLD**.
 
 ## Audits #5 and #12 — service library provenance and recovery
 
+[Dated finding for application revision `74ab98e` (2026-12-09)](sqlite-runtime-and-recovery-2026-12-09.md): a signed-package comparison and staging guard distinguish an unfixed SQLite build from a patched LTS candidate. Target-runtime verification and encrypted off-host recovery remain on **HOLD**.
+
 ### Running SQLite provenance and distro backport
 
 Perform this read-only check on an approved service host. It opens no application
