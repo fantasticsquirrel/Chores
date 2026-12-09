@@ -72,7 +72,15 @@ class ResponseCachePolicyMiddleware:
                 # Preserve the exact no-store policies of public recovery and
                 # similarly strict endpoints, but not ambiguous/mixed directives.
                 strict_no_store = directives in ({"no-store"}, {"private", "no-store"})
-                if sets_cookie or (not strict_no_store and not explicit_public_asset):
+                # Successful confirmation clears auth cookies. That exact public
+                # endpoint keeps the same policy as malformed/invalid responses;
+                # every other cookie-setting response remains private.
+                exact_public_reset_confirmation_policy = (
+                    path == _PASSWORD_RESET_CONFIRM_PATH and cache_control == "no-store"
+                )
+                if (sets_cookie and not exact_public_reset_confirmation_policy) or (
+                    not strict_no_store and not explicit_public_asset
+                ):
                     MutableHeaders(scope=message)["Cache-Control"] = PRIVATE_NO_STORE_CACHE_CONTROL
             await send(message)
 
