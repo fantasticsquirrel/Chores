@@ -19,6 +19,17 @@ REVIEWED_SOURCE_ID = (
     "2024-08-13 09:16:08 "
     "c9c2ab54ba1f5f46360f1b4f35d849cd3f080e6fc2b6c60e91b16c63f69aalt1"
 )
+ALPINE_SHA256 = "2a0a9f55c43f4f1d1f6021a951ca02653690264352e7a0ff4d80fbe85da3ecca"
+ALPINE_SOURCE_ID = (
+    "2026-10-16 14:45:20 "
+    "555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
+)
+REVIEWED_RUNTIME_PAIRS = frozenset(
+    {
+        (REVIEWED_SHA256, REVIEWED_SOURCE_ID),
+        (ALPINE_SHA256, ALPINE_SOURCE_ID),
+    }
+)
 MAX_MAPS_BYTES = 1 << 20
 MAX_LIBRARY_BYTES = 64 << 20
 _LIBRARY_NAME = re.compile(r"^libsqlite3\.so(?:\.\d+)*$")
@@ -159,10 +170,13 @@ def check_runtime(maps_text: str | None = None) -> dict[str, str]:
         digest = _mapped_library_digest(path, device_number, inode)
         if digest == NOBLE_SHA256:
             raise Hold("known_bad_digest")
-        if _source_id() != REVIEWED_SOURCE_ID:
+        source_id = _source_id()
+        if source_id not in {pair[1] for pair in REVIEWED_RUNTIME_PAIRS}:
             raise Hold("source_id_mismatch")
-        if digest != REVIEWED_SHA256:
+        if digest not in {pair[0] for pair in REVIEWED_RUNTIME_PAIRS}:
             raise Hold("unknown_digest")
+        if (digest, source_id) not in REVIEWED_RUNTIME_PAIRS:
+            raise Hold("source_id_mismatch")
         return {"status": "PASS", "scope": "staging_isolated_process_only"}
     except Hold as exc:
         return {"status": "HOLD", "reason": exc.reason}

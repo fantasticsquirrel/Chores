@@ -49,6 +49,35 @@ def test_reviewed_live_library_passes(monkeypatch, tmp_path: Path, capsys) -> No
     }
 
 
+def test_reviewed_alpine_runtime_pair_passes(monkeypatch, tmp_path: Path) -> None:
+    library = _fixture(monkeypatch, tmp_path, probe.ALPINE_SHA256)
+    monkeypatch.setattr(probe, "_source_id", lambda: probe.ALPINE_SOURCE_ID)
+
+    assert probe.check_runtime(_maps_line(library)) == {
+        "status": "PASS",
+        "scope": "staging_isolated_process_only",
+    }
+
+
+@pytest.mark.parametrize(
+    ("digest", "source_id"),
+    [
+        (probe.REVIEWED_SHA256, probe.ALPINE_SOURCE_ID),
+        (probe.ALPINE_SHA256, probe.REVIEWED_SOURCE_ID),
+    ],
+)
+def test_reviewed_runtime_pairs_cannot_be_crossed(
+    monkeypatch, tmp_path: Path, digest: str, source_id: str
+) -> None:
+    library = _fixture(monkeypatch, tmp_path, digest)
+    monkeypatch.setattr(probe, "_source_id", lambda: source_id)
+
+    assert probe.check_runtime(_maps_line(library)) == {
+        "status": "HOLD",
+        "reason": "source_id_mismatch",
+    }
+
+
 def test_unknown_and_known_bad_digests_hold(monkeypatch, tmp_path: Path) -> None:
     library = _fixture(monkeypatch, tmp_path, "0" * 64)
     assert probe.check_runtime(_maps_line(library))["reason"] == "unknown_digest"
