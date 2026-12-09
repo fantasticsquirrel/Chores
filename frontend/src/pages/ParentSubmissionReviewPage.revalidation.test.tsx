@@ -26,8 +26,11 @@ const row = (id: number): SubmissionReview => ({
 afterEach(() => vi.restoreAllMocks());
 it("keeps unrelated rows and removes a committed decision when refresh fails", async () => {
   let rejectRefresh!: (reason: Error) => void;
-  vi.spyOn(apiClient, "listSubmissions")
-    .mockResolvedValueOnce([row(1), row(2)])
+  vi.spyOn(apiClient, "listSubmissionsPage")
+    .mockResolvedValueOnce({
+      items: [row(1), row(2)],
+      next_cursor: null,
+    })
     .mockImplementationOnce(
       () =>
         new Promise((_, reject) => {
@@ -52,8 +55,8 @@ it.each(["all", "item"])(
   "does not refresh another session when a delayed %s approval resolves after unmount",
   async (mode) => {
     const reads = vi
-      .spyOn(apiClient, "listSubmissions")
-      .mockResolvedValue([row(1)]);
+      .spyOn(apiClient, "listSubmissionsPage")
+      .mockResolvedValue({ items: [row(1)], next_cursor: null });
     let resolveWrite!: (value: SubmissionReview) => void;
     const write = new Promise<SubmissionReview>((resolve) => {
       resolveWrite = resolve;

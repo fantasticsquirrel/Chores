@@ -27,7 +27,7 @@ const recipe: RecipeDetail = {
   id: 10,
   household_id: 7,
   owner_user_id: 2,
-  creator_email: "parent@example.com",
+  creator_label: "Parent #1",
   parent_recipe_id: null,
   title: "Pancakes",
   description: "Weekend breakfast",

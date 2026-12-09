@@ -116,9 +116,7 @@ export function RecipeOrganizerPage(): ReactElement {
       {organizer.error !== null && (
         <InlineNotice variant="error">
           {organizer.error}{" "}
-          <Button onClick={() => void organizer.refresh()}>
-            Retry recipes
-          </Button>
+          <Button onClick={() => void organizer.retry()}>Retry recipes</Button>
         </InlineNotice>
       )}
       {organizer.message !== null && (
@@ -168,16 +166,20 @@ export function RecipeOrganizerPage(): ReactElement {
         !organizer.recipes.length && (
           <Card as="section" className="recipe-page-card">
             <h2>
-              {organizer.hasAppliedFilters
-                ? "No recipes match"
-                : "Your cookbook is empty"}
+              {organizer.pageNumber > 1
+                ? "No recipes on this page"
+                : organizer.hasAppliedFilters
+                  ? "No recipes match"
+                  : "Your cookbook is empty"}
             </h2>
             <p>
-              {organizer.hasAppliedFilters
-                ? "Try another search or clear filters to browse your cookbook."
-                : canManage
-                  ? "Add a family recipe or import one from a recipe website to get started."
-                  : "Ask a parent with management access to add a family recipe."}
+              {organizer.pageNumber > 1
+                ? "Go back to review earlier recipes."
+                : organizer.hasAppliedFilters
+                  ? "Try another search or clear filters to browse your cookbook."
+                  : canManage
+                    ? "Add a family recipe or import one from a recipe website to get started."
+                    : "Ask a parent with management access to add a family recipe."}
             </p>
             {organizer.hasAppliedFilters && (
               <Button onClick={() => void organizer.resetFilters()}>
@@ -187,6 +189,25 @@ export function RecipeOrganizerPage(): ReactElement {
           </Card>
         )}
       <RecipeCardGrid recipes={organizer.recipes} />
+      <nav className="quick-actions" aria-label="Recipe catalog pagination">
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={organizer.previousPage}
+          disabled={organizer.loading || !organizer.hasPreviousPage}
+        >
+          Previous recipes
+        </Button>
+        <span aria-live="polite">Page {organizer.pageNumber}</span>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={organizer.nextPage}
+          disabled={organizer.loading || !organizer.hasNextPage}
+        >
+          Next recipes
+        </Button>
+      </nav>
       <div>
         <Button
           type="button"
@@ -348,7 +369,7 @@ export function RecipeDetailPage(): ReactElement {
         scaleMultiplier={detail.scaleMultiplier}
         targetServings={detail.targetServings}
       />
-      <p>Added by {detail.recipe.creator_email ?? "a family member"}.</p>
+      <p>Added by {detail.recipe.creator_label ?? "a family member"}.</p>
       {detail.recipe.photo_url !== null ? (
         <img
           className="recipe-photo recipe-photo--hero"

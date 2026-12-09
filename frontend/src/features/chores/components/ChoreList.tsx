@@ -26,9 +26,14 @@ type ChoreListProps = {
   archivingId: number | null;
   children: Child[];
   choresState: ChoresState;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
   onArchive: (chore: Chore) => void;
   onCreate: () => void;
   onEdit: (chore: Chore) => void;
+  onNextPage: () => void;
+  onPreviousPage: () => void;
+  pageNumber: number;
   showForm: boolean;
 };
 
@@ -36,9 +41,14 @@ export function ChoreList({
   archivingId,
   children,
   choresState,
+  hasNextPage,
+  hasPreviousPage,
   onArchive,
   onCreate,
   onEdit,
+  onNextPage,
+  onPreviousPage,
+  pageNumber,
   showForm,
 }: ChoreListProps): ReactElement {
   const [search, setSearch] = useState("");
@@ -61,6 +71,7 @@ export function ChoreList({
       </div>
 
       <div className="children-form">
+        <p>Search and status filters apply to this page.</p>
         <FormField label="Search chores">
           <TextInput
             value={search}
@@ -93,7 +104,11 @@ export function ChoreList({
       {!choresState.loading &&
       choresState.error === null &&
       choresState.chores.length === 0 ? (
-        <p>No chores yet. Add one above to get started.</p>
+        <p>
+          {pageNumber === 1
+            ? "No chores yet. Add one above to get started."
+            : "No chores on this page. Go back to review earlier chores."}
+        </p>
       ) : null}
 
       {!choresState.loading &&
@@ -155,6 +170,26 @@ export function ChoreList({
           })}
         </ul>
       ) : null}
+
+      <nav className="quick-actions" aria-label="Managed chores pagination">
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={onPreviousPage}
+          disabled={choresState.loading || !hasPreviousPage}
+        >
+          Previous chores
+        </Button>
+        <span aria-live="polite">Page {pageNumber}</span>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={onNextPage}
+          disabled={choresState.loading || !hasNextPage}
+        >
+          Next chores
+        </Button>
+      </nav>
     </Card>
   );
 }

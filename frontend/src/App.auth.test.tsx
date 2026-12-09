@@ -182,7 +182,7 @@ describe("Auth bootstrap and logout", () => {
     );
 
     expect(
-      screen.getByRole("heading", { name: "Checking Session" }),
+      screen.getByRole("heading", { name: "Loading" }),
     ).toBeVisible();
     expect(
       screen.queryByRole("heading", { name: "Welcome Back" }),
@@ -220,7 +220,7 @@ describe("Auth bootstrap and logout", () => {
     ).toBeVisible();
   });
 
-  it("shows logout error and keeps session when logout fails", async () => {
+  it("fails closed with a retryable error when logout fails", async () => {
     vi.spyOn(apiClient, "getCurrentSession").mockResolvedValue({
       user: {
         id: 5,
@@ -250,10 +250,20 @@ describe("Auth bootstrap and logout", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Log Out" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not sign out: Service unavailable.",
+      "We could not verify this session and its module access.",
     );
-    expect(screen.getByText("Signed in as parent@example.com")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Log Out" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Session Unavailable" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Signed in as parent@example.com"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeVisible();
     expect(logoutSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    expect(
+      await screen.findByText("Signed in as parent@example.com"),
+    ).toBeVisible();
   });
 });

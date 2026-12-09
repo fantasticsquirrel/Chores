@@ -22,7 +22,10 @@ const chores = Array.from({ length: 6 }, (_, index) => ({
 }));
 beforeEach(() => {
   vi.spyOn(apiClient, "listChildren").mockResolvedValue(children);
-  vi.spyOn(apiClient, "listChores").mockResolvedValue([]);
+  vi.spyOn(apiClient, "listChoresPage").mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  });
   vi.spyOn(apiClient, "listMyParentTasks").mockResolvedValue([]);
   vi.spyOn(apiClient, "listEligibleChores").mockResolvedValue(chores);
 });

@@ -23,7 +23,7 @@ const recipe: RecipeDetail = {
   id: 10,
   household_id: 1,
   owner_user_id: 1,
-  creator_email: "parent@example.com",
+  creator_label: "Parent #1",
   parent_recipe_id: null,
   title: "Pancakes",
   description: "Weekend breakfast",
@@ -104,7 +104,7 @@ const recipe: RecipeDetail = {
       reviewer_type: "PARENT",
       parent_user_id: 1,
       child_id: null,
-      reviewer_name: "parent@example.com",
+      reviewer_name: "Parent #1",
       rating: 5,
       verdict: "Loved it",
       notes: "Make again.",
@@ -130,12 +130,16 @@ function mockRecipeApi(recipes: RecipeSummary[] = [recipe]): void {
   vi.spyOn(apiClient, "getMyModules").mockResolvedValue({
     modules: [
       { key: "chores", name: "Chores", description: "" },
-      { key: "recipes", name: "Recipes", description: "" },
+      { key: "recipes", name: "Recipes", description: "", can_manage: true },
     ],
   });
   vi.spyOn(apiClient, "listRecipeCategories").mockResolvedValue([category]);
   vi.spyOn(apiClient, "listRecipeTags").mockResolvedValue([tag]);
   vi.spyOn(apiClient, "listRecipes").mockResolvedValue(recipes);
+  vi.spyOn(apiClient, "listRecipesPage").mockResolvedValue({
+    items: recipes,
+    next_cursor: null,
+  });
   vi.spyOn(apiClient, "getCurrentSession").mockResolvedValue({
     user: {
       id: 1,
@@ -210,7 +214,7 @@ describe("Recipe organizer page", () => {
     expect(
       await screen.findByRole("heading", { name: "Pancakes" }),
     ).toBeVisible();
-    expect(screen.getByText("Added by parent@example.com.")).toBeVisible();
+    expect(screen.getByText("Added by Parent #1.")).toBeVisible();
     expect(screen.getByText("Default servings: 4")).toBeVisible();
     fireEvent.change(screen.getByLabelText("Scaled Servings"), {
       target: { value: "8" },
@@ -243,7 +247,7 @@ describe("Recipe organizer page", () => {
       screen.getByText("Average family rating: 4 (2 ratings)"),
     ).toBeVisible();
     expect(
-      screen.getByText(/parent@example.com: 5\/5 Loved it Make again\./),
+      screen.getByText(/Parent #1: 5\/5 Loved it Make again\./),
     ).toBeVisible();
     const printSpy = vi
       .spyOn(window, "print")
@@ -336,9 +340,51 @@ describe("Recipe organizer page", () => {
     );
   });
 
+  it("shows one recipe page at a time with bounded navigation", async () => {
+    mockRecipeApi();
+    const secondRecipe = { ...recipe, id: 12, title: "Tomato Soup" };
+    const listRecipes = vi.mocked(apiClient.listRecipesPage);
+    listRecipes
+      .mockReset()
+      .mockResolvedValueOnce({
+        items: [recipe],
+        next_cursor: "next-recipes",
+      })
+      .mockResolvedValueOnce({ items: [secondRecipe], next_cursor: null })
+      .mockResolvedValueOnce({
+        items: [recipe],
+        next_cursor: "next-recipes",
+      });
+
+    render(
+      <MemoryRouter initialEntries={["/recipes"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Pancakes")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Previous recipes" }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Next recipes" }));
+
+    expect(await screen.findByText("Tomato Soup")).toBeVisible();
+    expect(screen.queryByText("Pancakes")).not.toBeInTheDocument();
+    expect(screen.getByText("Page 2")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Next recipes" })).toBeDisabled();
+    expect(listRecipes).toHaveBeenNthCalledWith(2, {
+      limit: 12,
+      cursor: "next-recipes",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Previous recipes" }));
+    expect(await screen.findByText("Pancakes")).toBeVisible();
+    expect(screen.queryByText("Tomato Soup")).not.toBeInTheDocument();
+  });
+
   it("never shows an empty cookbook while the initial recipes are pending", async () => {
     mockRecipeApi([]);
-    vi.mocked(apiClient.listRecipes).mockImplementation(
+    vi.mocked(apiClient.listRecipesPage).mockImplementation(
       () => new Promise(() => {}),
     );
     render(
@@ -365,7 +411,7 @@ describe("Recipe organizer page", () => {
     expect(
       await screen.findByRole("heading", { name: "Pancakes" }),
     ).toBeVisible();
-    expect(screen.getByText("Added by parent@example.com.")).toBeVisible();
+    expect(screen.getByText("Added by Parent #1.")).toBeVisible();
     expect(apiClient.getRecipe).toHaveBeenCalledWith(10);
     expect(screen.getAllByText("Rest batter.").length).toBeGreaterThan(0);
     expect(
@@ -385,7 +431,7 @@ describe("Recipe organizer page", () => {
     expect(
       await screen.findByRole("heading", { name: "Pancakes" }),
     ).toBeVisible();
-    expect(screen.getByText("Added by parent@example.com.")).toBeVisible();
+    expect(screen.getByText("Added by Parent #1.")).toBeVisible();
     fireEvent.click(screen.getByText("Recipe tools", { selector: "summary" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete Recipe" }));
     expect(
@@ -430,7 +476,7 @@ describe("Recipe organizer page", () => {
     expect(
       await screen.findByRole("heading", { name: "Pancakes" }),
     ).toBeVisible();
-    expect(screen.getByText("Added by parent@example.com.")).toBeVisible();
+    expect(screen.getByText("Added by Parent #1.")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Edit Recipe" }),
     ).not.toBeInTheDocument();
@@ -501,8 +547,11 @@ describe("Recipe organizer page", () => {
         </MemoryRouter>,
       );
       await screen.findByRole("heading", { name: "Your cookbook is empty" });
-      let finishRefresh!: (rows: RecipeSummary[]) => void;
-      vi.mocked(apiClient.listRecipes).mockImplementationOnce(
+      let finishRefresh!: (page: {
+        items: RecipeSummary[];
+        next_cursor: string | null;
+      }) => void;
+      vi.mocked(apiClient.listRecipesPage).mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             finishRefresh = resolve;
@@ -532,7 +581,7 @@ describe("Recipe organizer page", () => {
         await act(async () => {
           finishSave(recipe);
         });
-        expect(apiClient.listRecipes).toHaveBeenCalledTimes(2);
+        expect(apiClient.listRecipesPage).toHaveBeenCalledTimes(2);
       }
       fireEvent.change(editor.getByLabelText("Title"), {
         target: { value: "Oat Pancakes" },
@@ -546,7 +595,7 @@ describe("Recipe organizer page", () => {
         });
       }
       await act(async () => {
-        finishRefresh([recipe]);
+        finishRefresh({ items: [recipe], next_cursor: null });
       });
 
       expect(

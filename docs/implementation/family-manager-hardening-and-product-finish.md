@@ -14,6 +14,8 @@
 
 ## Current verified strengths
 
+The checks below are historical milestones, not evidence for a new build or deployment. Use the [current release scope](household-release-scope.md) to track source, activation, deployment, and device acceptance separately.
+
 - [x] Auth, role, module, household, child, and CSRF boundaries exist.
 - [x] Chore submit/review, homeschool CRUD/calendar, recipes, admin, notifications APIs, and mobile client exist.
 - [x] Final local gates pass: backend 182, frontend 126, mobile 15, shared contracts 14, isolated Playwright 9.
@@ -24,7 +26,7 @@
 - [x] Create integrity-checked pre-hardening SQLite online backup under `/var/backups/chore-tracker/`.
 - [x] Create this one active audit-remediation tracker.
 - [x] Link this tracker from README and classify dated plans as historical/reference.
-- [x] Preserve real Dad/A/V/W, recipes, and intended household/admin accounts before fixture cleanup.
+- [x] Verify the preservation set privately before any approved fixture cleanup.
 
 ## Phase 1 — Schema authority and CI
 
@@ -64,16 +66,18 @@
 
 ## Phase 5 — Production hygiene and resilience
 
-- [x] Build dry-run cleanup inventory and explicit preserve/delete allowlists.
-- [x] Delete disposable smoke/QA/E2E households and orphaned records after backup.
-- [x] Remove inactive smoke child and smoke-only records from the preserved Dad household without touching A/V/W or recipes.
-- [x] Verify foreign keys, integrity check, real-account login, counts, chores, recipes, homeschool, and admin readback.
+Record procedures here, not household rosters, account identifiers, or record-level cleanup receipts. Use synthetic data for public examples and keep operational evidence in restricted storage.
+
+- [x] Inventory fixture records privately before cleanup.
+- [x] Limit approved cleanup to verified synthetic records after backup.
+- [x] Verify that the operation preserves unrelated household records. Keep record-level evidence in a restricted operator log, not this repository.
+- [x] Verify referential integrity and the preservation of non-fixture data privately.
 - [x] Add isolated E2E database/namespace plus guaranteed cleanup so deployed smoke cannot pollute production.
 - [x] Add daily online SQLite backup timer, retention, integrity check, alerting, and restore rehearsal.
 
 ## Phase 6 — Product contract and household model
 
-- [x] Declare Family Manager no-finance direction or fully implement allowance; remove contradictory dead UI either way.
+- [ ] Decide whether allowance is opt-in or retired. The parent chore page is money-free, but existing ledger entries, approval rewards, and finance APIs are still supported. Do not remove history or silently change existing rewards.
 - [x] Remove balance/report placeholders and implementation-facing household IDs.
 - [x] Make household cookbook ownership explicit with creator attribution and edit rights; migrate existing recipes safely.
 - [ ] Consolidate account/security operations: child profile operations vs credential/admin operations.
@@ -85,7 +89,7 @@
 
 - [ ] Add backend/client Today projection covering approvals, chores due, homeschool logging, unread alerts, and recipe shortcuts.
 - [x] Make parent Home a cross-module action queue with one primary action per item.
-- [ ] Replace flat mobile nav-chip wall with compact primary navigation plus overflow/settings.
+- [x] Compact primary bottom navigation and More are implemented in mobile source; keep them. Device accessibility and upgrade acceptance remain release gates.
 - [ ] Simplify Chores to one today-submission model; move setup/history into tabs/disclosures.
 - [ ] Split Homeschool into Review, Daily Log, and Setup; remove stale implementation copy.
 - [ ] Put cookbook content before advanced import/filter/backup controls.
@@ -171,5 +175,5 @@
 - [ ] PR CI passes and PR is merged; main CI passes on the squash/merge commit.
 - [ ] Production migration, frontend build, service/timers, and nginx config deploy successfully.
 - [ ] Public health, authenticated API readbacks, and desktop/mobile Playwright journeys pass.
-- [x] Production DB integrity, backup/restore, fixture cleanup, and real family data preservation are proven.
+- [x] Keep operator evidence for backup, restore, and fixture cleanup in restricted storage.
 - [ ] 1920×1080 and 390×844 screenshots show task-first Home, Chores, Homeschool, Recipes, Notifications, and Admin with no console/page/network errors.

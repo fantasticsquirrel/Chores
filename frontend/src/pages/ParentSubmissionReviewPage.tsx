@@ -13,33 +13,60 @@ type PageState = {
   submissions: SubmissionReview[];
   loading: boolean;
   error: string | null;
+  nextCursor: string | null;
 };
+
+const SUBMISSIONS_PAGE_LIMIT = 10;
 
 export function ParentSubmissionReviewPage(): ReactElement {
   const [state, setState] = useState<PageState>({
     submissions: [],
     loading: true,
     error: null,
+    nextCursor: null,
   });
   const actionLock = useRef(false);
   const refreshing = useRef(false);
   const requestId = useRef(0);
   const mounted = useRef(false);
+  const pageIndex = useRef(0);
+  const pageCursors = useRef<Array<string | undefined>>([undefined]);
+  const [pageNumber, setPageNumber] = useState(1);
   const [saved, setSaved] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submittingKey, setSubmittingKey] = useState<string | null>(null);
 
-  async function loadSubmissions(afterSave = false): Promise<void> {
+  async function loadSubmissions(
+    afterSave = false,
+    cursor = pageCursors.current[pageIndex.current],
+    targetPageIndex = pageIndex.current,
+    replacePage = false,
+  ): Promise<void> {
     const request = ++requestId.current;
     refreshing.current = true;
-    setState((previous) => ({ ...previous, loading: true, error: null }));
+    setState((previous) => ({
+      ...previous,
+      submissions: replacePage ? [] : previous.submissions,
+      loading: true,
+      error: null,
+      nextCursor: replacePage ? null : previous.nextCursor,
+    }));
 
     try {
-      const submissions = await apiClient.listSubmissions({
+      const page = await apiClient.listSubmissionsPage({
         status: "PENDING",
+        limit: SUBMISSIONS_PAGE_LIMIT,
+        cursor,
       });
       if (request !== requestId.current) return;
-      setState({ submissions, loading: false, error: null });
+      pageIndex.current = targetPageIndex;
+      setPageNumber(targetPageIndex + 1);
+      setState({
+        submissions: page.items,
+        loading: false,
+        error: null,
+        nextCursor: page.next_cursor,
+      });
     } catch (error: unknown) {
       if (request !== requestId.current) return;
       setState((previous) => ({
@@ -56,7 +83,10 @@ export function ParentSubmissionReviewPage(): ReactElement {
     mounted.current = true;
     void loadSubmissions();
     const requests = requestId;
-    return () => { mounted.current = false; requests.current += 1; };
+    return () => {
+      mounted.current = false;
+      requests.current += 1;
+    };
   }, []);
 
   const pendingItemsCount = useMemo(
@@ -81,7 +111,12 @@ export function ParentSubmissionReviewPage(): ReactElement {
       await apiClient.approveSubmission(submissionId);
       if (!mounted.current) return;
       setSaved(true);
-      setState((previous) => ({ ...previous, submissions: previous.submissions.filter((row) => row.id !== submissionId) }));
+      setState((previous) => ({
+        ...previous,
+        submissions: previous.submissions.filter(
+          (row) => row.id !== submissionId,
+        ),
+      }));
       await loadSubmissions(true);
     } catch (error: unknown) {
       setActionError(formatApiError(error));
@@ -103,12 +138,19 @@ export function ParentSubmissionReviewPage(): ReactElement {
     setActionError(null);
 
     try {
-      const updated = await apiClient.decideSubmissionItem(submissionId, itemId, payload);
+      const updated = await apiClient.decideSubmissionItem(
+        submissionId,
+        itemId,
+        payload,
+      );
       if (!mounted.current) return;
       setSaved(true);
-      setState((previous) => ({ ...previous, submissions: previous.submissions
-        .map((row) => row.id === submissionId ? updated : row)
-        .filter((row) => row.status === "PENDING") }));
+      setState((previous) => ({
+        ...previous,
+        submissions: previous.submissions
+          .map((row) => (row.id === submissionId ? updated : row))
+          .filter((row) => row.status === "PENDING"),
+      }));
       await loadSubmissions(true);
     } catch (error: unknown) {
       setActionError(formatApiError(error));
@@ -118,12 +160,39 @@ export function ParentSubmissionReviewPage(): ReactElement {
     }
   }
 
+  function showNextPage(): void {
+    if (state.loading || submittingKey !== null || state.nextCursor === null)
+      return;
+    const nextIndex = pageIndex.current + 1;
+    pageCursors.current = [
+      ...pageCursors.current.slice(0, nextIndex),
+      state.nextCursor,
+    ];
+    pageIndex.current = nextIndex;
+    setPageNumber(nextIndex + 1);
+    void loadSubmissions(false, state.nextCursor, nextIndex, true);
+  }
+
+  function showPreviousPage(): void {
+    if (state.loading || submittingKey !== null || pageIndex.current === 0)
+      return;
+    const previousIndex = pageIndex.current - 1;
+    pageIndex.current = previousIndex;
+    setPageNumber(previousIndex + 1);
+    void loadSubmissions(
+      false,
+      pageCursors.current[previousIndex],
+      previousIndex,
+      true,
+    );
+  }
+
   return (
     <section className="dashboard-grid" aria-label="Parent submission review">
       <Card className="dashboard-panel">
         <div className="panel-header-row">
           <h1>Review</h1>
-          <Badge>{pendingItemsCount} pending item(s)</Badge>
+          <Badge>{pendingItemsCount} pending item(s) on this page</Badge>
         </div>
         <p>
           Approve all chores in a submission or decide each item individually.
@@ -139,14 +208,19 @@ export function ParentSubmissionReviewPage(): ReactElement {
         {!state.loading && state.error !== null ? (
           <InlineNotice variant="error">
             Could not load submissions: {state.error}
-            <Button onClick={() => void loadSubmissions(saved)} disabled={state.loading || submittingKey !== null}>Retry</Button>
+            <Button
+              onClick={() => void loadSubmissions(saved)}
+              disabled={state.loading || submittingKey !== null}
+            >
+              Retry
+            </Button>
           </InlineNotice>
         ) : null}
 
         {!state.loading &&
         state.error === null &&
         state.submissions.length === 0 ? (
-          <p>No pending submissions right now.</p>
+          <p>No pending submissions on this page.</p>
         ) : null}
 
         {state.submissions.length > 0 ? (
@@ -207,7 +281,8 @@ export function ParentSubmissionReviewPage(): ReactElement {
                                 )
                               }
                               disabled={
-                                submittingKey !== null || state.loading ||
+                                submittingKey !== null ||
+                                state.loading ||
                                 item.status !== "PENDING"
                               }
                             >
@@ -225,7 +300,8 @@ export function ParentSubmissionReviewPage(): ReactElement {
                                 )
                               }
                               disabled={
-                                submittingKey !== null || state.loading ||
+                                submittingKey !== null ||
+                                state.loading ||
                                 item.status !== "PENDING"
                               }
                             >
@@ -242,12 +318,39 @@ export function ParentSubmissionReviewPage(): ReactElement {
           </ul>
         ) : null}
 
-        {saved && state.error === null ? <InlineNotice variant="success">Decision saved.</InlineNotice> : null}
+        {saved && state.error === null ? (
+          <InlineNotice variant="success">Decision saved.</InlineNotice>
+        ) : null}
         {actionError !== null ? (
           <InlineNotice variant="error">
             Could not update submission decision: {actionError}
           </InlineNotice>
         ) : null}
+        <nav className="quick-actions" aria-label="Submission queue pagination">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={showPreviousPage}
+            disabled={
+              state.loading || submittingKey !== null || pageNumber === 1
+            }
+          >
+            Previous submissions
+          </Button>
+          <span aria-live="polite">Page {pageNumber}</span>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={showNextPage}
+            disabled={
+              state.loading ||
+              submittingKey !== null ||
+              state.nextCursor === null
+            }
+          >
+            Next submissions
+          </Button>
+        </nav>
       </Card>
     </section>
   );

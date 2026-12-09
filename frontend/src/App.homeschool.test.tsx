@@ -60,7 +60,7 @@ function mockHomeschoolApi(): void {
   vi.spyOn(apiClient, "getMyModules").mockResolvedValue({
     modules: [
       { key: "chores", name: "Chores", description: "" },
-      { key: "homeschool", name: "Homeschool", description: "" },
+      { key: "homeschool", name: "Homeschool", description: "", can_manage: true },
     ],
   });
   vi.spyOn(apiClient, "listChildren").mockResolvedValue(children);
@@ -124,8 +124,46 @@ describe("Homeschool page", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /no attendance recorded/ })[0]).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Export Semester PDF" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Create Semester" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create Subject" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save Comment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save Grade" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Export Semester PDF" })).toBeEnabled();
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it("opens a dashboard attendance link for the requested child and household date", async () => {
+    mockHomeschoolApi();
+    vi.mocked(apiClient.getMyModules).mockResolvedValue({
+      modules: [
+        {
+          key: "homeschool",
+          name: "Homeschool",
+          description: "",
+          can_manage: true,
+        },
+      ],
+    });
+    vi.mocked(apiClient.listChildren).mockResolvedValue([
+      ...children,
+      { id: 2, household_id: 1, name: "Leo", active: true },
+    ]);
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          "/homeschool?childId=2&attendance=2026-12-09",
+        ]}
+      >
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Children: Maya, Leo")).toBeVisible();
+    expect(
+      await screen.findByText("Leo · Wednesday, December 9, 2026"),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "December 2026" })).toBeVisible();
   });
 
   it("does not open an editor for a nonexistent date in the URL", async () => {

@@ -2,7 +2,7 @@ import { createContext } from "react";
 
 import type { AuthSessionResponse, AuthUser } from "../api";
 
-export type AuthStatus = "loading" | "authenticated" | "anonymous";
+export type AuthStatus = "loading" | "authenticated" | "anonymous" | "error";
 
 export type AuthContextValue = {
   status: AuthStatus;

@@ -26,7 +26,10 @@ beforeEach(() => {
   vi.spyOn(apiClient, "listChildren").mockResolvedValue([
     { id: 1, household_id: 1, name: "Riley", active: true, has_login: true },
   ]);
-  vi.spyOn(apiClient, "listChores").mockResolvedValue([]);
+  vi.spyOn(apiClient, "listChoresPage").mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  });
   vi.spyOn(apiClient, "listMyParentTasks").mockResolvedValue([]);
   vi.spyOn(apiClient, "listEligibleChores").mockResolvedValue([]);
 });

@@ -253,9 +253,14 @@ export function ParentChoresPage(): ReactElement {
           archivingId={mutations.archivingId}
           children={eligible.childrenState.children}
           choresState={chores.choresState}
+          hasNextPage={chores.hasNextChoresPage}
+          hasPreviousPage={chores.hasPreviousChoresPage}
           onArchive={(chore) => void mutations.handleArchive(chore)}
           onCreate={openCreate}
           onEdit={openEdit}
+          onNextPage={chores.nextChoresPage}
+          onPreviousPage={chores.previousChoresPage}
+          pageNumber={chores.choresPageNumber}
           showForm={true}
         />
       </details>

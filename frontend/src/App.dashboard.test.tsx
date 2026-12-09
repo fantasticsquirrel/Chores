@@ -1,182 +1,52 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import App from "./App";
-import { ApiClientError, apiClient } from "./api";
+import type { ParentToday } from "@family-manager/family-api/models";
 
-describe("Parent dashboard", () => {
-  beforeEach(() => {
-    vi.spyOn(apiClient, "listChildBalances").mockResolvedValue([]);
-  });
+import App from "./App";
+import { apiClient } from "./api";
+
+function today(sections: ParentToday["sections"]): ParentToday {
+  return {
+    date: "2026-12-09",
+    timezone: "America/New_York",
+    next_day_at: "2099-12-10T05:00:00Z",
+    sections,
+    household: { active_children: 1, total_owed_cents: 875 },
+  };
+}
+
+describe("Parent dashboard route", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("shows approvals before eligibility completes and retries only a failed child", async () => {
-    let reject!: (error: Error) => void;
-    vi.spyOn(apiClient, "listChildren").mockResolvedValue([
-      { id: 1, household_id: 1, name: "Maya", active: true },
-    ]);
-    vi.spyOn(apiClient, "listSubmissions").mockResolvedValue([
-      {
-        id: 9,
-        child_id: 1,
-        child_name: "Maya",
-        for_date: "2026-02-23",
-        status: "PENDING",
-        items: [],
-      },
-    ]);
-    vi.mocked(apiClient.listChildBalances).mockResolvedValue([
-      { child_id: 1, child_name: "Maya", balance_cents: 1500 },
-    ]);
-    const eligible = vi
-      .spyOn(apiClient, "listEligibleChores")
-      .mockImplementationOnce(
-        () =>
-          new Promise((_resolve, fail) => {
-            reject = fail;
-          }),
-      )
-      .mockResolvedValue([]);
-    render(
-      <MemoryRouter initialEntries={["/parent/dashboard"]}>
-        <App />
-      </MemoryRouter>,
-    );
-    expect(
-      await screen.findByRole("link", { name: "Review 1 submission" }),
-    ).toBeVisible();
-    expect(screen.getByText("$15.00")).toBeVisible();
-    await act(async () => reject(new Error("Eligibility offline")));
-    expect(await screen.findByText(/Maya.*unavailable/)).toBeVisible();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Retry Maya’s chores" }),
-    );
-    await waitFor(() => expect(eligible).toHaveBeenCalledTimes(2));
-    expect(apiClient.listSubmissions).toHaveBeenCalledTimes(1);
-    expect(apiClient.listChildBalances).toHaveBeenCalledTimes(1);
-    expect(apiClient.listChildren).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(["listChildren", "listSubmissions", "listChildBalances"] as const)(
-    "isolates %s failure with a targeted retry",
-    async (method) => {
-      vi.spyOn(apiClient, "listChildren").mockResolvedValue([]);
-      vi.spyOn(apiClient, "listSubmissions").mockResolvedValue([]);
-      vi.mocked(apiClient.listChildBalances).mockResolvedValue([]);
-      vi.mocked(apiClient[method]).mockRejectedValueOnce(
-        new Error("Unavailable service"),
-      );
-      render(
-        <MemoryRouter initialEntries={["/parent/dashboard"]}>
-          <App />
-        </MemoryRouter>,
-      );
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Unavailable service",
-      );
-      const labels = {
-        listChildren: "Retry children",
-        listSubmissions: "Retry approvals",
-        listChildBalances: "Retry balances",
-      };
-      fireEvent.click(screen.getByRole("button", { name: labels[method] }));
-      await waitFor(() =>
-        expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
-      );
-      for (const request of [
-        "listChildren",
-        "listSubmissions",
-        "listChildBalances",
-      ] as const)
-        expect(apiClient[request]).toHaveBeenCalledTimes(
-          request === method ? 2 : 1,
-        );
-    },
-  );
-
-  it("renders Today chores and allowance totals", async () => {
-    const listChildrenSpy = vi.spyOn(apiClient, "listChildren");
-    listChildrenSpy.mockResolvedValue([
-      { id: 1, household_id: 1, name: "Maya", active: true },
-    ]);
-    const listSubmissionsSpy = vi.spyOn(apiClient, "listSubmissions");
-    listSubmissionsSpy.mockResolvedValue([
-      {
-        id: 9,
-        child_id: 1,
-        child_name: "Maya",
-        for_date: "2026-02-23",
-        status: "PENDING",
-        items: [],
-      },
-    ]);
-    vi.spyOn(apiClient, "listEligibleChores").mockResolvedValue([
-      {
-        chore_id: 4,
-        name: "Unload dishwasher",
-        reward_cents: 0,
-        occurrence_date: "2026-02-23",
-        expires_on: null,
-      },
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={["/parent/dashboard"]}>
-        <App />
-      </MemoryRouter>,
-    );
-
-    expect(await screen.findByRole("heading", { name: "Today" })).toBeVisible();
-    expect(await screen.findByText("Maya · 1 chore due")).toBeVisible();
-    expect(
-      screen.getByRole("link", { name: "Review 1 submission" }),
-    ).toHaveAttribute("href", "/board");
-    expect(
-      screen.getByText("Pending Submissions").closest("article"),
-    ).toHaveTextContent("1");
-    expect(
-      screen.getByRole("link", { name: "Manage Children" }),
-    ).toHaveAttribute("href", "/parent/children");
-    expect(screen.getByRole("link", { name: "Open Review" })).toHaveAttribute(
-      "href",
-      "/board",
-    );
-    expect(screen.getByText("Total Amount Owed")).toBeVisible();
-    expect(
-      screen.getByRole("link", { name: "Open Maya’s chores" }),
-    ).toHaveAttribute(
-      "href",
-      expect.stringMatching(
-        /^\/parent\/chores\?childId=1&date=\d{4}-\d{2}-\d{2}$/,
-      ),
-    );
-    const today = screen.getByRole("heading", { name: "Today" });
-    expect(
-      today.compareDocumentPosition(
-        screen.getByRole("heading", { name: "Household summary" }),
-      ) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Money & History" })).toBeVisible();
-    expect(listChildrenSpy).toHaveBeenCalledWith({ household_id: 1 });
-    expect(listSubmissionsSpy).toHaveBeenCalledWith({ status: "PENDING" });
-  });
-
-  it("shows an error message when children loading fails", async () => {
-    vi.spyOn(apiClient, "listChildren").mockRejectedValue(
-      new ApiClientError(503, "Backend unavailable", {
-        detail: "Backend unavailable",
+  it("loads the aggregate in the authenticated shell without legacy dashboard fan-out", async () => {
+    const request = vi.spyOn(apiClient, "getParentToday").mockResolvedValue(
+      today({
+        approvals: {
+          status: "ok",
+          count: 1,
+          samples: [
+            {
+              id: 8,
+              label: "Maya submitted a chore",
+              child_id: 1,
+              count: 1,
+            },
+          ],
+        },
+        due: {
+          status: "ok",
+          count: 1,
+          samples: [{ id: 1, label: "Maya", child_id: 1, count: 1 }],
+        },
       }),
     );
-    vi.spyOn(apiClient, "listSubmissions").mockResolvedValue([]);
-    vi.spyOn(apiClient, "listEligibleChores").mockResolvedValue([]);
+    const listChildren = vi.spyOn(apiClient, "listChildren");
+    const listSubmissions = vi.spyOn(apiClient, "listSubmissions");
+    const listBalances = vi.spyOn(apiClient, "listChildBalances");
+    const listEligible = vi.spyOn(apiClient, "listEligibleChores");
 
     render(
       <MemoryRouter initialEntries={["/parent/dashboard"]}>
@@ -184,54 +54,77 @@ describe("Parent dashboard", () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not load children: Backend unavailable",
+    expect(await screen.findByText("Maya submitted a chore")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Review approvals" }),
+    ).toHaveAttribute("href", "/board");
+    expect(
+      screen.getByRole("link", { name: "Manage Maya’s chores" }),
+    ).toHaveAttribute(
+      "href",
+      "/parent/chores?childId=1&date=2026-12-09",
     );
+    expect(screen.getByRole("link", { name: "Today" })).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Money & History" }),
+    ).toBeVisible();
+    expect(request).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(listChildren).not.toHaveBeenCalled();
+    expect(listSubmissions).not.toHaveBeenCalled();
+    expect(listBalances).not.toHaveBeenCalled();
+    expect(listEligible).not.toHaveBeenCalled();
   });
 
-  it("uses authenticated household scope for dashboard data loading", async () => {
-    vi.spyOn(apiClient, "getCurrentSession").mockResolvedValue({
-      user: {
-        id: 22,
-        household_id: 42,
-        email: "parent42@example.com",
-        role: "PARENT",
-        is_household_owner: false,
-        child_id: null,
-      },
-      csrf_token: null,
-    });
-    const listChildrenSpy = vi.spyOn(apiClient, "listChildren");
-    listChildrenSpy.mockResolvedValue([
-      { id: 5, household_id: 42, name: "Ari", active: true },
-    ]);
-    vi.spyOn(apiClient, "listSubmissions").mockResolvedValue([]);
-    vi.spyOn(apiClient, "listEligibleChores").mockResolvedValue([]);
-
-    render(
-      <MemoryRouter initialEntries={["/parent/dashboard"]}>
-        <App />
-      </MemoryRouter>,
-    );
-
-    expect(await screen.findByText(/All caught up/)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Show all 1 child" }));
-    expect(await screen.findByText(/Ari · 0 chores due/u)).toBeVisible();
-    expect(listChildrenSpy).toHaveBeenCalledWith({ household_id: 42 });
-  });
-
-  it("does not register or load chore dashboard cards without effective access", async () => {
+  it("keeps non-chore dashboard destinations and still loads a mixed inbox", async () => {
     vi.mocked(apiClient.getMyModules).mockResolvedValue({
       modules: [
         {
-          key: "homeschool",
-          name: "Homeschool",
+          key: "family-tree",
+          name: "Family Tree",
           description: "",
+          can_manage: true,
+        },
+        {
+          key: "recipes",
+          name: "Recipes",
+          description: "",
+          can_manage: true,
         },
       ],
     });
-    const listChildrenSpy = vi.spyOn(apiClient, "listChildren");
-    const listSubmissionsSpy = vi.spyOn(apiClient, "listSubmissions");
+    const request = vi.spyOn(apiClient, "getParentToday").mockResolvedValue(
+      today({
+        inbox: {
+          status: "ok",
+          count: 1,
+          samples: [
+            {
+              id: 18,
+              label: "Recipe reminder",
+              child_id: null,
+              count: 1,
+            },
+          ],
+        },
+      }),
+    );
+    vi.spyOn(apiClient, "getFamilyTreeCollection").mockResolvedValue({
+      state: "uninitialized",
+      collection_id: null,
+      title: "Family Tree",
+      graph_revision: 0,
+      default_focus_person_id: null,
+      active_people_count: 0,
+      archived_people_count: 0,
+      capabilities: {
+        can_manage: true,
+        can_export: false,
+        can_purge: false,
+      },
+    });
 
     render(
       <MemoryRouter initialEntries={["/parent/dashboard"]}>
@@ -239,14 +132,17 @@ describe("Parent dashboard", () => {
       </MemoryRouter>,
     );
 
+    expect(await screen.findByText("Recipe reminder")).toBeVisible();
     expect(
-      await screen.findByRole("link", { name: "Open Homeschool" }),
-    ).toBeVisible();
-    expect(screen.queryByText("Pending Submissions")).not.toBeInTheDocument();
+      await screen.findByRole("link", { name: "Start Family Tree" }),
+    ).toHaveAttribute("href", "/family-tree");
+    expect(screen.getByRole("link", { name: "Open Cookbook" })).toHaveAttribute(
+      "href",
+      "/recipes",
+    );
     expect(
-      screen.queryByRole("link", { name: "Open Review" }),
+      screen.queryByRole("link", { name: "Money & History" }),
     ).not.toBeInTheDocument();
-    expect(listChildrenSpy).not.toHaveBeenCalled();
-    expect(listSubmissionsSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   });
 });
