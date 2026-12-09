@@ -92,3 +92,42 @@ scheduled backups and migrations) on a reviewed runtime and coordinates DB/WAL
 and immutable media ownership. No mixed-runtime cutover, storage mount, route or
 host package change is implied. A local synthetic restore is not an encrypted
 off-host recovery point or release approval.
+
+## Companion worker-role rehearsal (no rebuild)
+
+The recorded image contains the application and libraries, but not the timer
+entry scripts. Stream **only** the three reviewed scripts and their check into
+private tmpfs on the same image. Never substitute a live checkout, `.env`,
+database or provider credentials. `REV` must identify the reviewed commit
+containing the check and the matching worker source. The check creates its own
+fresh database; it takes no database, recipient, role or endpoint argument.
+
+```bash
+set -euo pipefail
+: "${REV:?Set the exact reviewed commit containing check_worker_roles.py}"
+image=sha256:c468667cc03a7e5cde9fffa4b24bfe240f0f01979a2d4c92becc32b1a93ded39
+git archive "$REV" ops/sqlite/staging/check_worker_roles.py \
+  backend/scripts/{run_notification_scheduler,process_push_deliveries,process_password_reset_mail}.py |
+timeout 120 docker run -i --rm --pull=never --network=none --read-only \
+  --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=64 \
+  --cpus=1 --memory=512m --memory-swap=512m --user=65532:65532 \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 "$image" \
+  /bin/sh -eu -c 'umask 077; d=$(mktemp -d); tar -xf - -C "$d";
+    exec /opt/fm/venv/bin/python -I -B "$d/ops/sqlite/staging/check_worker_roles.py"'
+```
+
+**Observed 2026-12-09: PASS, exit 0.** The three entry scripts came from
+`c7f0c8579cf4d79221819fec99f0503d9d3c0eb4`. Each ran once in its own
+nonroot process, passed the mapped-library guard **before** importing the app,
+and connected to the same newly migrated fixture DB within its 25-second
+deadline. An unsupported argument returned `HOLD`, exit 1.
+
+- **Notification scheduler:** queried the empty fixture and returned no notifications.
+- **Push worker:** scanned the real browser queue with zero claims and zero sends. Native delivery remained disabled; no provider delivery or receipt was tested.
+- **Mail runner:** ran with batch size 1 and cleanup; password-reset and registration sending remained disabled. Their database cleanup paths completed with zero changes and no MTA invocation.
+
+The six checked notification, subscription and delivery tables remained empty;
+integrity, foreign keys and Alembic head were verified before and after each
+role sequence (including after each child). No host storage, provider, live
+timer or off-host backup was used. This does not test positive delivery paths,
+production scheduling, or encrypted off-host recovery.
