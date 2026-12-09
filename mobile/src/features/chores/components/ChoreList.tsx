@@ -26,12 +26,16 @@ export function ChoreList({
   choresState,
   onArchive,
   onEdit,
+  onNextPage,
+  onPreviousPage,
 }: {
   archivingId: number | null;
   children: Child[];
   choresState: ChoresState;
   onArchive: (chore: Chore) => void;
   onEdit: (chore: Chore) => void;
+  onNextPage: () => void;
+  onPreviousPage: () => void;
 }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("active");
@@ -43,6 +47,7 @@ export function ChoreList({
   );
   return (
     <SectionCard title="Chore Management">
+      <Text style={shellStyles.mutedText}>Search and status filters apply to this page.</Text>
       <TextInput
         accessibilityLabel="Search chores"
         placeholder="Search chores"
@@ -74,9 +79,9 @@ export function ChoreList({
           message={`Could not load chores: ${choresState.error}`}
         />
       ) : null}
-      {!choresState.loading && choresState.chores.length === 0 ? (
+      {!choresState.loading && !choresState.error && choresState.chores.length === 0 ? (
         <Text style={shellStyles.mutedText}>
-          No chores have been created yet.
+          {choresState.pageIndex === 0 ? "No chores have been created yet." : "No chores on this page."}
         </Text>
       ) : null}
       {visible.map((chore) => (
@@ -89,6 +94,24 @@ export function ChoreList({
           onEdit={onEdit}
         />
       ))}
+      {choresState.chores.length > 0 || choresState.pageIndex > 0 ? (
+        <View style={formStyles.inlineButtons}>
+          <ActionButton
+            compact
+            disabled={choresState.loading || choresState.pageIndex === 0}
+            label="Previous page"
+            onPress={onPreviousPage}
+            variant="secondary"
+          />
+          <ActionButton
+            compact
+            disabled={choresState.loading || choresState.nextCursor === null}
+            label="Next page"
+            onPress={onNextPage}
+            variant="secondary"
+          />
+        </View>
+      ) : null}
     </SectionCard>
   );
 }

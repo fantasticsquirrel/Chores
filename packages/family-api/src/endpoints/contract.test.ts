@@ -1,9 +1,10 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import type { RequestQuery } from "../client-core";
+import type { RequestOptions, RequestQuery } from "../client-core";
 import type { AuthSessionResponse } from "../models/auth";
 import type { NotificationSettingUpdate } from "../models/notifications";
 import type { CreateRecipeRequest } from "../models/recipes";
+import type { ParentToday } from "../models/today";
 import { FamilyCoreApiEndpoints } from "./core";
 import { FamilyNotificationApiEndpoints } from "./notifications";
 import { FamilyRecipeApiEndpoints } from "./recipes";
@@ -13,6 +14,7 @@ type TransportCall = {
   method: "DELETE" | "GET" | "PATCH" | "POST" | "POST_NO_CONTENT" | "PUT";
   path: string;
   body?: unknown;
+  options?: RequestOptions;
   query?: RequestQuery;
 };
 
@@ -37,8 +39,14 @@ class EndpointHarness extends FamilyRecipeApiEndpoints {
   protected get<TResponse>(
     path: string,
     query?: RequestQuery,
+    options?: RequestOptions,
   ): Promise<TResponse> {
-    this.calls.push({ method: "GET", path, query });
+    this.calls.push({
+      method: "GET",
+      path,
+      query,
+      ...(options === undefined ? {} : { options }),
+    });
     return Promise.resolve(this.response as TResponse);
   }
 
@@ -189,13 +197,25 @@ describe("split endpoint contracts", () => {
     const api = new EndpointHarness();
     await api.getNativePushConfig();
     await api.listNativePushSubscriptions();
-    await api.createNativePushSubscription({ token: "ExpoPushToken[test]", platform: "android" });
+    await api.createNativePushSubscription({
+      token: "ExpoPushToken[test]",
+      platform: "android",
+    });
     await api.deleteNativePushSubscription(7);
     expect(api.calls).toEqual([
       { method: "GET", path: "/push/native/config", query: undefined },
       { method: "GET", path: "/push/native/subscriptions", query: undefined },
-      { method: "POST", path: "/push/native/subscriptions", body: { token: "ExpoPushToken[test]", platform: "android" }, query: undefined },
-      { method: "DELETE", path: "/push/native/subscriptions/7", query: undefined },
+      {
+        method: "POST",
+        path: "/push/native/subscriptions",
+        body: { token: "ExpoPushToken[test]", platform: "android" },
+        query: undefined,
+      },
+      {
+        method: "DELETE",
+        path: "/push/native/subscriptions/7",
+        query: undefined,
+      },
     ]);
   });
 
@@ -213,6 +233,17 @@ describe("split endpoint contracts", () => {
       { for_date: "2026-09-05", chore_ids: [11] },
       { child_id: 9 },
     );
+    await api.listChoresPage({
+      household_id: 2,
+      active_only: false,
+      limit: 20,
+      cursor: "opaque-chore-cursor",
+    });
+    await api.listSubmissionsPage({
+      status: "PENDING",
+      limit: 10,
+      cursor: "opaque-submission-cursor",
+    });
 
     expect(api.authSessions).toEqual([session]);
     expect(api.logoutCount).toBe(1);
@@ -239,6 +270,53 @@ describe("split endpoint contracts", () => {
         body: { for_date: "2026-09-05", chore_ids: [11] },
         query: { child_id: 9 },
       },
+      {
+        method: "GET",
+        path: "/chores/page",
+        query: {
+          household_id: 2,
+          active_only: false,
+          limit: 20,
+          cursor: "opaque-chore-cursor",
+        },
+      },
+      {
+        method: "GET",
+        path: "/submissions/page",
+        query: {
+          status: "PENDING",
+          limit: 10,
+          cursor: "opaque-submission-cursor",
+        },
+      },
+    ]);
+  });
+
+  it("requests the parent today snapshot without client date or household scope", async () => {
+    const api = new EndpointHarness();
+    const controller = new AbortController();
+    const response: ParentToday = {
+      date: "2026-12-09",
+      timezone: "Europe/Berlin",
+      next_day_at: "2026-12-09T23:00:00Z",
+      sections: {},
+      household: null,
+    };
+    api.response = response;
+
+    await expect(api.getParentToday()).resolves.toBe(response);
+    await expect(
+      api.getParentToday("due", { signal: controller.signal }),
+    ).resolves.toBe(response);
+
+    expect(api.calls).toEqual([
+      { method: "GET", path: "/parent/today", query: undefined },
+      {
+        method: "GET",
+        path: "/parent/today",
+        query: { section: "due" },
+        options: { signal: controller.signal },
+      },
     ]);
   });
 
@@ -247,6 +325,13 @@ describe("split endpoint contracts", () => {
     const recipe: CreateRecipeRequest = { title: "Soup" };
 
     await api.listRecipes({ query: "soup", active_only: true });
+    await api.listRecipesPage({
+      query: "soup",
+      active_only: true,
+      favorite: true,
+      limit: 12,
+      cursor: "opaque-recipe-cursor",
+    });
     await api.importRecipeBackup([recipe]);
     await api.archiveRecipe(13, true);
     await api.scaleRecipe(13, { targetServings: 6, scaleFactor: 1.5 });
@@ -256,6 +341,17 @@ describe("split endpoint contracts", () => {
         method: "GET",
         path: "/recipes",
         query: { query: "soup", active_only: true },
+      },
+      {
+        method: "GET",
+        path: "/recipes/page",
+        query: {
+          query: "soup",
+          active_only: true,
+          favorite: true,
+          limit: 12,
+          cursor: "opaque-recipe-cursor",
+        },
       },
       {
         method: "POST",

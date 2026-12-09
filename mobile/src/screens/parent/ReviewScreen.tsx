@@ -25,16 +25,29 @@ export function ParentReviewScreen() {
   const [actionId, setActionId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const cursors = useRef<Array<string | undefined>>([undefined]);
 
-  const refresh = useCallback(async (afterSave = false) => {
+  const refresh = useCallback(async (
+    afterSave = false,
+    cursor?: string,
+    targetPage = 0,
+  ) => {
     const request = ++requestId.current;
     refreshing.current = true;
     setLoading(true);
     setError(null);
     try {
-      const pending = await apiClient.listSubmissions({ status: "PENDING" });
+      const page = await apiClient.listSubmissionsPage({
+        status: "PENDING",
+        limit: 20,
+        cursor,
+      });
       if (request !== requestId.current) return;
-      setSubmissions(pending);
+      setSubmissions(page.items);
+      setNextCursor(page.next_cursor);
+      setPageIndex(targetPage);
     } catch (refreshError) {
       if (request !== requestId.current) return;
       setError(`${afterSave ? "Decision saved, but refresh failed. Tap Refresh to update the queue. " : ""}${formatError(refreshError)}`);
@@ -42,6 +55,24 @@ export function ParentReviewScreen() {
       if (request === requestId.current) { refreshing.current = false; setLoading(false); }
     }
   }, []);
+
+  function nextPage() {
+    if (refreshing.current || actionLock.current || nextCursor === null) return;
+    const targetPage = pageIndex + 1;
+    cursors.current = [...cursors.current.slice(0, targetPage), nextCursor];
+    void refresh(false, nextCursor, targetPage);
+  }
+
+  function previousPage() {
+    if (refreshing.current || actionLock.current || pageIndex === 0) return;
+    const targetPage = pageIndex - 1;
+    void refresh(false, cursors.current[targetPage], targetPage);
+  }
+
+  async function refreshFirstPage(afterSave: boolean) {
+    cursors.current = [undefined];
+    await refresh(afterSave, undefined, 0);
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -61,7 +92,7 @@ export function ParentReviewScreen() {
       if (!mounted.current) return;
       setSuccess("Submission approved.");
       setSubmissions((current) => current.filter((row) => row.id !== submissionId));
-      await refresh(true);
+      await refreshFirstPage(true);
     } catch (approvalError) {
       setError(formatError(approvalError));
     } finally {
@@ -85,7 +116,7 @@ export function ParentReviewScreen() {
       if (!mounted.current) return;
       setSubmissions((current) => current.map((row) => row.id === submissionId ? updated : row).filter((row) => row.status === "PENDING"));
       setSuccess(status === "APPROVED" ? "Chore approved." : "Chore rejected.");
-      await refresh(true);
+      await refreshFirstPage(true);
     } catch (decisionError) {
       setError(formatError(decisionError));
     } finally {
@@ -104,7 +135,7 @@ export function ParentReviewScreen() {
             compact
             disabled={loading || actionId !== null}
             label={loading ? "Refreshing" : "Refresh"}
-            onPress={() => refresh()}
+            onPress={() => refresh(false, cursors.current[pageIndex], pageIndex)}
             variant="secondary"
           />
         }
@@ -117,7 +148,7 @@ export function ParentReviewScreen() {
         </SectionCard>
       ) : submissions.length === 0 && error === null ? (
         <SectionCard title="Pending">
-          <Text style={shellStyles.mutedText}>No pending submissions.</Text>
+          <Text style={shellStyles.mutedText}>{pageIndex === 0 ? "No pending submissions." : "No pending submissions on this page."}</Text>
         </SectionCard>
       ) : (
         submissions.map((submission) => (
@@ -165,6 +196,24 @@ export function ParentReviewScreen() {
           </SectionCard>
         ))
       )}
+      {submissions.length > 0 || pageIndex > 0 ? (
+        <View style={formStyles.inlineButtons}>
+          <ActionButton
+            compact
+            disabled={loading || actionId !== null || pageIndex === 0}
+            label="Previous page"
+            onPress={previousPage}
+            variant="secondary"
+          />
+          <ActionButton
+            compact
+            disabled={loading || actionId !== null || nextCursor === null}
+            label="Next page"
+            onPress={nextPage}
+            variant="secondary"
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

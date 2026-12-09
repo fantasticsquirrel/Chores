@@ -48,8 +48,10 @@ export function AppShell() {
 
   const nativePush = useNativePush(session, modules, setActiveTab);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [schoolContext, setSchoolContext] = useState<{ childId?: number; date?: string }>();
+  useEffect(() => { if (activeTab !== "homeschool") setSchoolContext(undefined); }, [activeTab]);
   const [choreContext, setChoreContext] = useState<{ childId?: number; date?: string }>({});
-  useEffect(() => { setChoreContext({}); }, [session?.user.id, session?.user.household_id]);
+  useEffect(() => { setChoreContext({}); setSchoolContext(undefined); }, [session?.user.id, session?.user.household_id]);
   const moreButtonRef = useRef<View>(null);
   const scrollRef = useRef<ScrollView>(null);
   const resetScroll = useCallback(
@@ -115,6 +117,7 @@ export function AppShell() {
           onModulesLoaded={setModules}
           onNavigate={(tab, context) => {
             if (tab === "chores") setChoreContext(context ?? {});
+            if (tab === "homeschool") setSchoolContext(context);
             setActiveTab(tab);
           }}
           session={session}
@@ -134,7 +137,7 @@ export function AppShell() {
       ) : null}
       {activeTab === "homeschool" &&
       canAccessMobileModule(modules, "homeschool") ? (
-        <HomeschoolScreen modules={modules} session={session} />
+        <HomeschoolScreen modules={modules} session={session} todayAction={schoolContext} />
       ) : null}
       {activeTab === "admin" && canAccessMobileModule(modules, "admin") ? (
         <AdminScreen

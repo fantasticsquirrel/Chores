@@ -6,11 +6,13 @@ import type {
   DuplicateRecipeRequest,
   ImportRecipeBackupResponse,
   ListRecipesParams,
+  ListRecipesPageParams,
   RecipeBackup,
   RecipeCategory,
   RecipeDetail,
   RecipeFeedback,
   RecipeScaleResponse,
+  RecipesPage,
   RecipeSummary,
   RecipeTag,
   UpdateRecipeRequest,
@@ -73,6 +75,12 @@ export abstract class FamilyRecipeApiEndpoints extends FamilyDiscoveryApiEndpoin
 
   async listRecipes(params: ListRecipesParams = {}): Promise<RecipeSummary[]> {
     return this.get<RecipeSummary[]>("/recipes", params as RequestQuery);
+  }
+
+  async listRecipesPage(
+    params: ListRecipesPageParams = {},
+  ): Promise<RecipesPage> {
+    return this.get<RecipesPage>("/recipes/page", params as RequestQuery);
   }
 
   async getRecipe(recipeId: number): Promise<RecipeDetail> {

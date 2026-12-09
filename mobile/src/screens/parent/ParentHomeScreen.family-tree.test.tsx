@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import {
   fireEvent,
   render,
@@ -24,6 +24,15 @@ const grant: FamilyModule = {
   description: "History",
   can_manage: false,
 };
+beforeEach(() => {
+  jest.spyOn(apiClient, "getParentToday").mockResolvedValue({
+    date: "2026-12-09",
+    timezone: "Europe/Berlin",
+    next_day_at: "2099-12-10T00:00:00Z",
+    sections: {},
+    household: null,
+  });
+});
 afterEach(() => {
   jest.restoreAllMocks();
 });

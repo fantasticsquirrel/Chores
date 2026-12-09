@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import type { AuthSessionResponse, FamilyModule } from "../../api/models";
@@ -35,9 +35,11 @@ import { HomeschoolCalendarScreen } from "./HomeschoolCalendarScreen";
 export function HomeschoolScreen({
   modules,
   session,
+  todayAction,
 }: {
   modules: FamilyModule[];
   session: AuthSessionResponse;
+  todayAction?: {childId?: number; date?: string};
 }) {
   const householdId = session.user.household_id;
   const homeschoolEnabled =
@@ -61,6 +63,22 @@ export function HomeschoolScreen({
     setSelectedChildId: data.setSelectedChildId,
     setSelectedDate: data.setSelectedDate,
   });
+
+  // Resolve a Today shortcut only against this household's loaded children.
+  const pendingAction = useRef(todayAction);
+  useEffect(() => {
+    const action = pendingAction.current;
+    if (!homeschoolEnabled || !action?.date || !action.childId) return;
+    const child = data.activeChildren.find((row) => row.id === action.childId && row.household_id === householdId);
+    if (!child) return;
+    pendingAction.current = undefined;
+    data.setSelectedChildId(child.id);
+    data.setSelectedDate(action.date);
+    data.setCalendarYearMonth(action.date.slice(0, 7));
+    if (modules.some((module) => module.key === "homeschool" && module.can_manage === true)) {
+      setAttendanceDay({childId: child.id, date: action.date});
+    }
+  }, [data.activeChildren, data.setCalendarYearMonth, data.setSelectedChildId, data.setSelectedDate, homeschoolEnabled, householdId, modules]);
 
   if (!homeschoolEnabled) {
     return (

@@ -10,6 +10,7 @@ export type * from "./homeschool";
 export type * from "./modules";
 export type * from "./notifications";
 export type * from "./recipes";
+export type * from "./today";
 export type * from "./discovery-lab";
 
 export type * from "./discovery-packages";

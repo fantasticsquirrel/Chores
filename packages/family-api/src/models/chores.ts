@@ -50,6 +50,16 @@ export interface ListSubmissionsParams {
   status?: string;
 }
 
+export interface ListSubmissionsPageParams extends ListSubmissionsParams {
+  limit?: number;
+  cursor?: string;
+}
+
+export interface SubmissionsPage {
+  items: SubmissionReview[];
+  next_cursor: string | null;
+}
+
 export interface SubmissionItemDecisionRequest {
   status: "APPROVED" | "REJECTED";
 }
@@ -83,6 +93,16 @@ export interface Chore {
 export interface ListChoresParams {
   household_id: number;
   active_only?: boolean;
+}
+
+export interface ListChoresPageParams extends ListChoresParams {
+  limit?: number;
+  cursor?: string;
+}
+
+export interface ChoresPage {
+  items: Chore[];
+  next_cursor: string | null;
 }
 
 export interface CreateChoreRequest {

@@ -8,7 +8,7 @@ import { modules, recipe, scaled, session } from './fixtures';
 import { RecipesScreen } from './RecipesScreen';
 import {ActionButton} from '../../components/ActionButton';
 
-jest.mock('../../api/client', () => ({ apiClient: Object.fromEntries(['listRecipes', 'listRecipeCategories', 'listRecipeTags', 'listChildren', 'getRecipe', 'scaleRecipe', 'createRecipe', 'updateRecipe', 'importRecipeFromUrl', 'exportRecipeBackup', 'importRecipeBackup', 'duplicateRecipe', 'createRecipeVariant', 'upsertRecipeFeedback', 'deleteRecipe'].map(k => [k, jest.fn()])) }));
+jest.mock('../../api/client', () => ({ apiClient: Object.fromEntries(['listRecipes', 'listRecipesPage', 'listRecipeCategories', 'listRecipeTags', 'listChildren', 'getRecipe', 'scaleRecipe', 'createRecipe', 'updateRecipe', 'importRecipeFromUrl', 'exportRecipeBackup', 'importRecipeBackup', 'duplicateRecipe', 'createRecipeVariant', 'upsertRecipeFeedback', 'deleteRecipe'].map(k => [k, jest.fn()])) }));
 jest.mock('../../features/recipes/lib/recipe-output',()=>({printRecipe:jest.fn(),shareCookbookBackup:jest.fn()}));
 const api = apiClient as unknown as Record<string, jest.Mock<(...args: unknown[]) => Promise<unknown>>>;
 const press = (label: string) => {
@@ -28,7 +28,7 @@ async function open() {
 }
 beforeEach(() => {
   jest.clearAllMocks();
-  api.listRecipes.mockResolvedValue([recipe]); api.listRecipeCategories.mockResolvedValue(recipe.categories); api.listRecipeTags.mockResolvedValue(recipe.tags);
+  api.listRecipes.mockResolvedValue([recipe]); api.listRecipesPage.mockResolvedValue({ items: [recipe], next_cursor: null }); api.listRecipeCategories.mockResolvedValue(recipe.categories); api.listRecipeTags.mockResolvedValue(recipe.tags);
   api.listChildren.mockResolvedValue([{ id: 8, household_id: 7, name: 'Alex', active: true }, { id: 9, household_id: 7, name: 'Inactive', active: false }, { id: 10, household_id: 99, name: 'Foreign', active: true }]);
   api.getRecipe.mockResolvedValue(recipe); api.scaleRecipe.mockResolvedValue(scaled);
   api.createRecipe.mockResolvedValue(recipe); api.updateRecipe.mockResolvedValue(recipe); api.importRecipeFromUrl.mockResolvedValue(recipe);
@@ -55,7 +55,7 @@ it('disabled module makes no requests', () => {
 it('child role makes no requests even with a module', () => {
   render(<RecipesScreen modules={modules} session={{ ...session, user: { ...session.user, role: 'CHILD' } }} />);
   expect(screen.getByText('Recipes is not enabled for this account.')).toBeTruthy();
-  expect(api.listRecipes).not.toHaveBeenCalled();
+  expect(api.listRecipesPage).not.toHaveBeenCalled();
 });
 it('resets the real shell scroll when changing recipe workflow views',async()=>{
  const changed=jest.fn();render(<RecipesScreen modules={modules} session={session} onViewChanged={changed}/>);
@@ -72,7 +72,7 @@ it('opens standalone detail and Back restores cookbook', async () => {
 it('sends all advanced filters without filtering only visible rows', async () => {
   render(<RecipesScreen modules={modules} session={session} />); await screen.findByRole('button', { name: 'Open Soup' });
   change('Search recipes', 'soup'); press('Advanced Filters'); press('Category Dinner'); press('Tag Easy'); press('Favorites only'); change('Minimum rating', '4'); change('Ingredient filter', 'water'); press('Apply filters');
-  await waitFor(() => expect(api.listRecipes).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'soup', category_id: 3, tag_id: 5, favorite: true, min_rating: 4, ingredient: 'water' })));
+  await waitFor(() => expect(api.listRecipesPage).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'soup', category_id: 3, tag_id: 5, favorite: true, min_rating: 4, ingredient: 'water', limit: 20 })));
 });
 it('creates full manual payload and opens saved detail', async () => {
   render(<RecipesScreen modules={modules} session={session} />); await screen.findByRole('button', { name: 'Open Soup' }); press('New Recipe');
@@ -181,7 +181,7 @@ it('feedback selects active household children and reads back saved family detai
   await waitFor(() => expect(api.upsertRecipeFeedback).toHaveBeenCalledWith(11, { reviewer_type: 'CHILD', child_id: 8, parent_user_id: null, rating: 5, verdict: 'Loved it', notes: 'More please' })); await waitFor(() => expect(api.getRecipe.mock.calls.length).toBeGreaterThan(1));
 });
 it('load errors are visible and retry refetches the real cookbook', async () => {
-  api.listRecipes.mockRejectedValueOnce(new Error('offline')); render(<RecipesScreen modules={modules} session={session} />); expect(await screen.findByText(/offline/)).toBeTruthy(); press('Retry'); expect(await screen.findByRole('button', { name: 'Open Soup' })).toBeTruthy();
+  api.listRecipesPage.mockRejectedValueOnce(new Error('offline')); render(<RecipesScreen modules={modules} session={session} />); expect(await screen.findByText(/offline/)).toBeTruthy(); press('Retry'); expect(await screen.findByRole('button', { name: 'Open Soup' })).toBeTruthy();
 });
 it('missing management flag never inherits an owner or admin write grant', async () => {
   render(<RecipesScreen modules={[{ ...modules[0], can_manage: undefined }]} session={session} />);
@@ -201,14 +201,14 @@ it('revoking management closes an already-open editor without a write', async ()
 });
 it('removed grants discard pending cookbook responses and stop reads', async () => {
   let resolve!: (value: unknown) => void;
-  api.listRecipes.mockImplementationOnce(() => new Promise(r => { resolve = r; }));
+  api.listRecipesPage.mockImplementationOnce(() => new Promise(r => { resolve = r; }));
   const view = render(<RecipesScreen modules={modules} session={session} />);
   view.rerender(<RecipesScreen modules={[]} session={session} />);
-  const calls = api.listRecipes.mock.calls.length;
-  await act(async () => { resolve([recipe]); });
+  const calls = api.listRecipesPage.mock.calls.length;
+  await act(async () => { resolve({ items: [recipe], next_cursor: null }); });
   expect(screen.getByText('Recipes is not enabled for this account.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Open Soup' })).toBeNull();
-  expect(api.listRecipes.mock.calls.length).toBe(calls);
+  expect(api.listRecipesPage.mock.calls.length).toBe(calls);
 });
 it('opens component core and variant links through the detail endpoint', async () => {
   const related = { ...recipe, id: 12, title: 'Sauce' };
@@ -251,14 +251,14 @@ it('shows focused import and cooking-first detail tools', async () => {
   expect(screen.getByRole('button', { name: 'Edit Recipe' })).toBeTruthy();
 });
 it('distinguishes initial loading, an empty cookbook and no matching results', async () => {
-  let finish!: (rows: unknown[]) => void;
-  api.listRecipes.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  let finish!: (page: unknown) => void;
+  api.listRecipesPage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   render(<RecipesScreen modules={modules} session={session} />);
   expect(screen.getByText('Loading recipes…')).toBeTruthy();
   expect(screen.queryByText(/No recipes/)).toBeNull();
-  await act(async () => { finish([]); });
+  await act(async () => { finish({ items: [], next_cursor: null }); });
   expect(screen.getByText('Your cookbook is empty. Add or import your first recipe.')).toBeTruthy();
-  api.listRecipes.mockResolvedValue([]);
+  api.listRecipesPage.mockResolvedValue({ items: [], next_cursor: null });
   change('Search recipes', 'missing'); press('Apply filters');
   await screen.findByText('No recipes match these filters. Clear filters to browse your cookbook.');
 });
@@ -268,7 +268,44 @@ it('loads recipes independently of slow taxonomy and keeps filter requests separ
   render(<RecipesScreen modules={modules} session={session} />);
   await screen.findByRole('button', { name: 'Open Soup' });
   change('Search recipes', 'soup'); press('Apply filters');
-  await waitFor(() => expect(api.listRecipes).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(api.listRecipesPage).toHaveBeenCalledTimes(2));
   expect(api.listRecipeCategories).toHaveBeenCalledTimes(1);
   expect(api.listRecipeTags).toHaveBeenCalledTimes(1);
+});
+
+it('can retry component choices without discarding the editor draft or locking Save', async () => {
+  let finish!: (rows: unknown[]) => void;
+  api.listRecipes.mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  render(<RecipesScreen modules={modules} session={session} />);
+  await screen.findByRole('button', { name: 'Open Soup' });
+  press('New Recipe'); change('Title', 'Preserve this draft');
+  await screen.findByRole('button', { name: 'Retry sub-recipes' });
+  press('Retry sub-recipes'); press('Save Recipe');
+  await waitFor(() => expect(api.createRecipe).toHaveBeenCalledWith(expect.objectContaining({ title: 'Preserve this draft' })));
+  await act(async () => { finish([recipe]); });
+  expect(await screen.findByText('Default Servings: 4')).toBeTruthy();
+});
+
+it('replaces cookbook pages, guards duplicate navigation, resets filters, and keeps full relation choices', async () => {
+  const second = { ...recipe, id: 12, title: 'Stew' };
+  let finishSecond!: (page: unknown) => void;
+  api.listRecipesPage
+    .mockResolvedValueOnce({ items: [recipe], next_cursor: 'page-2' })
+    .mockImplementationOnce(() => new Promise(resolve => { finishSecond = resolve; }))
+    .mockResolvedValueOnce({ items: [recipe], next_cursor: 'page-2' });
+  api.listRecipes.mockResolvedValue([recipe, second]);
+
+  render(<RecipesScreen modules={modules} session={session} />);
+  await screen.findByRole('button', { name: 'Open Soup' });
+  press('Next page'); press('Next page');
+  expect(api.listRecipesPage).toHaveBeenCalledTimes(2);
+  await act(async () => { finishSecond({ items: [second], next_cursor: null }); });
+  expect(await screen.findByRole('button', { name: 'Open Stew' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Open Soup' })).toBeNull();
+  change('Search recipes', 'soup'); press('Apply filters');
+  await waitFor(() => expect(api.listRecipesPage).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'soup', cursor: undefined, limit: 20 })));
+  press('New Recipe');
+  await waitFor(() => expect(api.listRecipes).toHaveBeenCalledWith({ active_only: true }));
+  press('Add Sub-recipe');
+  expect(screen.getByRole('checkbox', { name: 'Component 1: Stew' })).toBeTruthy();
 });
