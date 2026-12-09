@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 const workflow = readFileSync(new URL('../.github/workflows/ci-quality-gates.yml', import.meta.url), 'utf8');
@@ -13,5 +16,44 @@ test('runner scratch is configured in step context, not workflow or job env', ()
     assert.match(job, /test -d "\$TMPDIR"/);
     assert.match(job, /printf 'TMPDIR=%s\\n' "\$TMPDIR" >> "\$GITHUB_ENV"/);
     assert.ok(job.indexOf('Configure runner scratch') < job.indexOf('Check out repository'));
+  }
+});
+
+test('focused smoke supplies a clean-interpreter private scratch and removes it', () => {
+  const run = workflow
+    .split('      - name: Focused isolated Chromium smoke')[1]
+    .split('        run: |\n')[1]
+    .replace(/^ {10}/gm, '');
+  const [pythonBin, cleanRoot] = execFileSync(
+    'python3',
+    [
+      '-I',
+      '-c',
+      'import os,sys,tempfile; print(os.path.realpath(sys.executable), tempfile.gettempdir(), sep="\\n")',
+    ],
+    { encoding: 'utf8', env: { PATH: '/usr/local/bin:/usr/bin:/bin' } },
+  ).trim().split('\n');
+  const cwd = mkdtempSync(join(tmpdir(), 'synthetic-runner-'));
+  const inheritedTmp = join(cwd, 'inherited');
+  mkdirSync(inheritedTmp);
+  try {
+    const stub = `npm() { printf '%s\\n' "$TMPDIR"; stat -c '%a' "$TMPDIR"; return 1; }`;
+    let stdout = '';
+    assert.throws(
+      () => execFileSync('/bin/bash', ['-euo', 'pipefail', '-c', `${stub}\n${run}`], {
+        cwd,
+        encoding: 'utf8',
+        env: { FAMILY_MANAGER_PYTHON_BIN: pythonBin, PATH: '/usr/bin:/bin', TMPDIR: inheritedTmp },
+      }),
+      (error) => ((stdout = error.stdout), error.status === 1),
+    );
+    const [suppliedScratch, mode] = stdout.trim().split('\n');
+    assert.equal(dirname(suppliedScratch), cleanRoot);
+    assert.notEqual(suppliedScratch, inheritedTmp);
+    assert.equal(mode, '700');
+    assert.equal(existsSync(suppliedScratch), false);
+    assert.equal(existsSync(inheritedTmp), true);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
   }
 });
