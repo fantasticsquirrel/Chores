@@ -10,7 +10,17 @@ BACKEND = Path.cwd().resolve()
 sys.path[:0] = [str(BACKEND), str(BACKEND / 'tests')]
 # Import only the neutral driver helpers from current tests after frozen fixtures.
 sys.path.append(str(Path(__file__).resolve().parent))
-from alias_upgrade_probe import BASE, UNKNOWN, append, cfg, export, login, snapshot
+from alias_upgrade_probe import (
+    BASE,
+    UNKNOWN,
+    append,
+    assert_notification_delivery_lease_upgrade,
+    cfg,
+    export,
+    login,
+    notification_delivery_indexes,
+    snapshot,
+)
 from alembic import command
 from pytest import MonkeyPatch
 from sqlalchemy import select
@@ -144,8 +154,10 @@ def verify(directory, start):
             assert old['ddl'] == after[table]['ddl'] and old['columns'] == after[table]['columns']
             assert [r[:-1] for r in old['rows']] == [r[:-1] for r in after[table]['rows']]
     # Preserve the original 0028 equality above, then require exact additive head.
+    old_delivery_indexes = notification_delivery_indexes()
     command.upgrade(cfg(), 'head')
     newest = snapshot()
+    new_delivery_indexes = notification_delivery_indexes()
     retained = {'homeschool_courses', 'homeschool_lessons', 'homeschool_course_assignments', 'homeschool_lesson_progress'}
     assert set(newest) == set(after) | retained | {"discovery_exploration_access", "discovery_packages", "discovery_package_versions", "discovery_package_grants"}
     for table, old in after.items():
@@ -163,6 +175,9 @@ def verify(directory, start):
             else:
                 assert len(records) <= 1
                 assert all(row['key'] == 'discovery-lab' and row['enabled'] == 1 for row in records)
+        elif table == 'notification_delivery_attempts':
+            assert_notification_delivery_lease_upgrade(
+                old, newest[table], old_delivery_indexes, new_delivery_indexes)
         else:
             assert newest[table] == old, table
     for table in ('discovery_exploration_access', 'discovery_packages', 'discovery_package_versions', 'discovery_package_grants'):
