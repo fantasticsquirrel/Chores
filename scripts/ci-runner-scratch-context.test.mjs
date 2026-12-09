@@ -6,7 +6,7 @@ const workflow = readFileSync(new URL('../.github/workflows/ci-quality-gates.yml
 
 test('runner scratch is configured in step context, not workflow or job env', () => {
   assert.doesNotMatch(workflow.split('\njobs:')[0], /runner\.temp/);
-  for (const name of ['web-mobile-quality', 'backend-quality']) {
+  for (const name of ['web-mobile-quality', 'backend-quality', 'focused-browser-smoke']) {
     const job = workflow.split(`  ${name}:`)[1].split(/\n  [a-z][a-z-]+:/)[0];
     assert.doesNotMatch(job.split('    steps:')[0], /runner\.temp/);
     assert.match(job, /- name: Configure runner scratch\s+env:\s+TMPDIR: \$\{\{ runner\.temp \}\}/);

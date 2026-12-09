@@ -15,6 +15,7 @@ const workflowPath = path.join(
   "ci-quality-gates.yml",
 );
 const packagePath = path.join(repositoryRoot, "package.json");
+const nvmrcPath = path.join(repositoryRoot, ".nvmrc");
 
 function escapeRegularExpression(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -29,12 +30,14 @@ function exactWorkflowStepRun(workflow, name) {
   return match[1];
 }
 
-test("CI pins the supported Node 20 line and strictly runs every audit gate", () => {
+test("CI uses the repository Node version and strictly runs every audit gate", () => {
   const workflow = readFileSync(workflowPath, "utf8");
   const manifest = JSON.parse(readFileSync(packagePath, "utf8"));
 
-  assert.match(workflow, /^\s+node-version: "20\.19\.4"\s*$/m);
-  assert.equal(manifest.engines?.node, ">=20.19.4 <21");
+  assert.equal(readFileSync(nvmrcPath, "utf8").trim(), "22.23.5");
+  assert.equal(manifest.engines?.node, ">=22.23.5 <23");
+  assert.doesNotMatch(workflow, /^\s+node-version:/m);
+  assert.match(workflow, /^\s+node-version-file: \.nvmrc\s*$/m);
   assert.equal(
     manifest.scripts?.["mobile:gate"],
     "npm run mobile:typecheck && npm run mobile:test && npm run check:dependencies --workspace mobile",
@@ -58,6 +61,10 @@ test("CI pins the supported Node 20 line and strictly runs every audit gate", ()
   assert.equal(
     exactWorkflowStepRun(workflow, "Mobile runtime dependency audit"),
     "bash scripts/audit-mobile-runtime-dependencies.sh",
+  );
+  assert.match(
+    workflow,
+    /"\$TMPDIR\/pip-audit-tooling\/bin\/pip-audit" --strict --disable-pip --require-hashes --requirement backend\/requirements-build\.txt --requirement backend\/requirements-runtime\.txt/,
   );
   assert.doesNotMatch(workflow, /^\s*run:\s*npm audit --omit=dev --audit-level=high\s*$/m);
 });

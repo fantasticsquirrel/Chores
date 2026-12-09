@@ -6,6 +6,9 @@ on:
       - master
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   web-mobile-quality:
     runs-on: ubuntu-latest
@@ -18,12 +21,14 @@ jobs:
           printf 'TMPDIR=%s\n' "$TMPDIR" >> "$GITHUB_ENV"
 
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "20.19.4"
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install workspace dependencies
@@ -45,14 +50,26 @@ jobs:
         run: npm run build --workspace frontend
 
       - name: Set up Python for executable shared contracts
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements-build.txt
+            backend/requirements-runtime.txt
 
-      - name: Install backend runtime for shared contracts
-        run: pip install -e backend
+      - name: Install locked backend runtime for shared contracts
+        run: |
+          python -m venv "$TMPDIR/backend-runtime"
+          source "$TMPDIR/backend-runtime/bin/activate"
+          scripts/install-release-runtime.sh
+          python -m pip check
+          printf '%s\n' "$TMPDIR/backend-runtime/bin" >> "$GITHUB_PATH"
 
       - name: Shared API contract tests
+        env:
+          FAMILY_TREE_CONTRACT_PYTHON: python
+          PYTHONPATH: ${{ github.workspace }}/backend
         run: npm run shared-api:gate
 
       - name: Family Tree pure core types and nonempty tests
@@ -81,21 +98,34 @@ jobs:
           printf 'TMPDIR=%s\n' "$TMPDIR" >> "$GITHUB_ENV"
 
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
           cache: pip
+          cache-dependency-path: |
+            backend/requirements-build.txt
+            backend/requirements-runtime.txt
 
-      - name: Install backend and audit tooling
+      - name: Install locked backend runtime
         run: |
-          python -m pip install --upgrade pip
-          pip install -e "backend[dev]"
-          pip install pip-audit
+          python -m venv "$TMPDIR/backend-runtime"
+          source "$TMPDIR/backend-runtime/bin/activate"
+          scripts/install-release-runtime.sh
+          python -m pip check
+          printf '%s\n' "$TMPDIR/backend-runtime/bin" >> "$GITHUB_PATH"
+
+      - name: Install backend development extras under locked runtime constraints
+        run: |
+          runtime_constraints="$TMPDIR/backend-runtime-constraints.txt"
+          python -m pip freeze --exclude-editable > "$runtime_constraints"
+          python -m pip install --constraint "$runtime_constraints" -e "backend[dev]"
+          python -m pip check
 
       - name: Full backend test suite
         run: pytest backend/tests -q
@@ -106,5 +136,71 @@ jobs:
       - name: Explicit fresh migration gate
         run: pytest backend/tests/test_alembic_migrations.py::test_alembic_upgrade_head_creates_family_manager_schema -q
 
-      - name: Python dependency audit
-        run: pip-audit --strict backend
+      - name: Install isolated Python audit tooling
+        run: |
+          python -m venv "$TMPDIR/pip-audit-tooling"
+          "$TMPDIR/pip-audit-tooling/bin/python" -m pip install "pip-audit==2.10.1"
+
+      - name: Python locked runtime dependency audit
+        run: '"$TMPDIR/pip-audit-tooling/bin/pip-audit" --strict --disable-pip --require-hashes --requirement backend/requirements-build.txt --requirement backend/requirements-runtime.txt'
+
+  focused-browser-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure runner scratch
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          test -d "$TMPDIR"
+          printf 'TMPDIR=%s\n' "$TMPDIR" >> "$GITHUB_ENV"
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Set up Python for isolated browser smoke
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements-build.txt
+            backend/requirements-runtime.txt
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Install locked backend runtime for isolated browser smoke
+        run: |
+          python -m venv "$TMPDIR/backend-runtime"
+          source "$TMPDIR/backend-runtime/bin/activate"
+          scripts/install-release-runtime.sh
+          python -m pip check
+          printf '%s\n' "$TMPDIR/backend-runtime/bin" >> "$GITHUB_PATH"
+
+      - name: Install managed Chromium with the locked Playwright CLI
+        working-directory: frontend
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          chromium_path="$(node -e 'const { chromium } = require("@playwright/test"); process.stdout.write(chromium.executablePath())')"
+          test -x "$chromium_path"
+          printf 'PLAYWRIGHT_CHROMIUM_EXECUTABLE=%s\n' "$chromium_path" >> "$GITHUB_ENV"
+
+      - name: Focused isolated Chromium smoke
+        env:
+          FAMILY_MANAGER_PYTHON_BIN: ${{ runner.temp }}/backend-runtime/bin/python
+          PYTHONPATH: ${{ github.workspace }}/backend
+        run: |
+          npm run test:smoke --workspace frontend -- \
+            e2e/smoke.spec.ts \
+            e2e/recipes.spec.ts \
+            e2e/homeschool.spec.ts \
+            e2e/settings-workspaces.spec.ts \
+            e2e/family-day.spec.ts
