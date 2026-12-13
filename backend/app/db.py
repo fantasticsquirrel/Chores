@@ -6,11 +6,26 @@ from pathlib import Path
 from sqlite3 import Connection as SQLiteConnection
 from urllib.parse import urlparse
 
-from sqlalchemy import DateTime, MetaData, create_engine, event, inspect, select, text, update
+from sqlalchemy import (
+    DateTime,
+    MetaData,
+    create_engine,
+    event,
+    inspect,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.engine import Engine
+from sqlalchemy.engine.url import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.config import Settings, SettingsError
+
+# Keep three connections available for readiness and independent short-lived
+# sessions even when all HTTP request slots are in use.
+REQUEST_CONNECTIONS = 12
+RESERVE_CONNECTIONS = 3
 
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
@@ -46,10 +61,16 @@ def _apply_sqlite_pragmas(dbapi_connection: object, _: object) -> None:
 
 @lru_cache(maxsize=1)
 def get_engine(database_url: str) -> Engine:
-    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-    engine = create_engine(database_url, future=True, connect_args=connect_args)
+    url = make_url(database_url)
+    sqlite = url.get_backend_name() == "sqlite"
+    connect_args = {"check_same_thread": False} if sqlite else {}
+    # In-memory SQLite uses a per-thread pool without overflow parameters.
+    pool_options = {}
+    if not sqlite or (url.database not in (None, "", ":memory:") and url.query.get("mode") != "memory"):
+        pool_options = {"pool_size": REQUEST_CONNECTIONS, "max_overflow": RESERVE_CONNECTIONS}
+    engine = create_engine(database_url, future=True, connect_args=connect_args, **pool_options)
 
-    if database_url.startswith("sqlite"):
+    if sqlite:
         event.listen(engine, "connect", _apply_sqlite_pragmas)
 
     return engine
@@ -138,7 +159,9 @@ def initialize_database(settings: Settings) -> None:
         _require_current_alembic_schema(engine)
         return
 
-    from app.models import ALL_MODELS  # Imported lazily so metadata is fully registered.
+    from app.models import (
+        ALL_MODELS,  # Imported lazily so metadata is fully registered.
+    )
 
     _ = ALL_MODELS
     Base.metadata.create_all(bind=engine)

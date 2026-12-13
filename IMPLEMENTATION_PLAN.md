@@ -94,3 +94,9 @@ STATUS: READY FOR PR REVIEW — `family-manager` keeps `/chore/` and `/chore-api
 
 - [x] Connect Family Plus to Stripe with versioned monthly and annual base rates and add owner payment controls, searchable household analytics and bounded directory queries.
 - [x] Connect Discovery Lab completions to Homeschool and parent follow-up, review cross-module performance and verify the integrated changes.
+
+## Household capacity and runtime dependencies (2026-12-13)
+
+- [x] Queue database sessions before synchronous workers can exhaust the connection pool. Verify overload and recovery.
+- [ ] Batch eligibility reads for the household while preserving schedules, rotation and submission rules.
+- [ ] Update audited web and mobile dependencies and verify installed artifacts, CI gates and comparable load tests.

@@ -203,6 +203,8 @@ pip install -e "backend[dev]"
 uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000
 ```
 
+Use one Uvicorn worker for this SQLite deployment. Each process admits 12 concurrent API database sessions, leaving three connections available for readiness checks and independent work. Requests wait asynchronously for up to five seconds before receiving HTTP 503 with `Retry-After: 1`. Monitor those responses alongside dashboard latency and SQLite lock errors.
+
 5. Verify runtime health:
 
 ```bash

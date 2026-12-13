@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Generator
+from collections.abc import AsyncIterator, Callable, Generator
 
+from anyio import CapacityLimiter, fail_after
 from fastapi import Cookie, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db import get_session_factory
+from app.db import REQUEST_CONNECTIONS, get_session_factory
 from app.models import Child, User
 from app.models.enums import UserRole
 from app.security.sessions import SESSION_COOKIE_NAME, resolve_session
@@ -15,9 +16,31 @@ from app.services.modules import ModuleService
 
 _auth_service = AuthService()
 _module_service = ModuleService()
+DATABASE_WAIT_SECONDS = 5.0
 
 
-def get_db_session() -> Generator[Session, None, None]:
+async def reserve_database_slot(request: Request) -> AsyncIterator[None]:
+    # Waiting here consumes no synchronous worker. Keep the slot through the
+    # entire session teardown so blocked checkouts cannot starve cleanup.
+    slots = getattr(request.app.state, "database_slots", None)
+    if slots is None:
+        slots = request.app.state.database_slots = CapacityLimiter(REQUEST_CONNECTIONS)
+    try:
+        with fail_after(DATABASE_WAIT_SECONDS):
+            await slots.acquire()
+    except TimeoutError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Server busy. Please retry shortly.",
+            headers={"Retry-After": "1"},
+        ) from None
+    try:
+        yield
+    finally:
+        slots.release()
+
+
+def get_db_session(_: None = Depends(reserve_database_slot)) -> Generator[Session, None, None]:
     settings = get_settings()
     session_factory = get_session_factory(settings.database_url)
     with session_factory() as session:
