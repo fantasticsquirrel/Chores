@@ -89,3 +89,8 @@ STATUS: READY FOR PR REVIEW — `family-manager` keeps `/chore/` and `/chore-api
 ## Family Manager web layouts (2026-12-12)
 
 - [x] Fix the narrow Admin settings panels and improve navigation, account and reminder settings, and dashboard summaries. Verify desktop and phone layouts and keyboard operation with an isolated household.
+
+## Household payments and learning workflows (2026-12-13)
+
+- [x] Connect Family Plus to Stripe with versioned monthly and annual base rates and add owner payment controls, searchable household analytics and bounded directory queries.
+- [ ] Connect Discovery Lab completions to Homeschool and parent follow-up, review cross-module performance and verify the integrated changes.

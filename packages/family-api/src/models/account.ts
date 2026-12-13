@@ -11,6 +11,7 @@ export type BillingStatus =
   | "complimentary";
 
 export interface BillingAvailableAction {
+  rate_version?: string;
   key: string;
   label: string;
 }
@@ -28,6 +29,11 @@ export interface TransferHouseholdOwnershipRequest {
 }
 
 export interface BillingStatusResponse {
+  locked_rate?: {
+    interval: "monthly" | "annual";
+    cents: number;
+    discounted: boolean;
+  } | null;
   status: BillingStatus;
   provider: string | null;
   plan_name: string | null;
@@ -37,6 +43,7 @@ export interface BillingStatusResponse {
 }
 
 export interface BillingActionRequest {
+  rate_version?: number;
   action: string;
 }
 

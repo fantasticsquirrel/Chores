@@ -1,5 +1,5 @@
 """Authoritative PLATFORM_OWNER web operations, separate from support APIs."""
-from typing import Annotated
+from typing import Annotated, Literal
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -12,9 +12,13 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_db_session
 from app.api.ops_dependencies import PlatformPrincipal, require_platform_roles
-from app.models.enums import PlatformRole
+from app.models.enums import PlatformRole, EntitlementStatus
+from app.models.billing import PaymentSettings
+from app.services import stripe_payments, plan_rates
+from app.services.ops.billing_reconciliation import get_household_or_404
+from sqlalchemy.exc import IntegrityError
 from app.schemas.ops_owner import (
-    GlobalModule, HouseholdModule, ModuleChange, OwnerAccounts, OwnerHouseholds, OwnerOverview,
+    GlobalModule, HouseholdModule, ModuleChange, RateChange, OwnerAccounts, OwnerHouseholds, OwnerOverview,
 )
 from app.security.platform_sessions import has_recent_reauth
 from app.services.ops import audit, owner_management
@@ -64,8 +68,9 @@ def overview(db: Session = Depends(get_db_session), _: PlatformPrincipal = Depen
 
 @router.get("/households", response_model=OwnerHouseholds)
 def households(query: Search = "", offset: Offset = 0, limit: Limit = 25,
+               payments: Literal["on","off"] | None = None, status: EntitlementStatus | None = None,
                db: Session = Depends(get_db_session), _: PlatformPrincipal = Depends(_owner)):
-    return owner_management.list_households(db, query, offset, limit)
+    return owner_management.list_households(db, query, offset, limit, payments, status)
 
 
 @router.get("/modules", response_model=list[GlobalModule])
@@ -116,3 +121,72 @@ def change_global_module(module_key: str, payload: ModuleChange,
 def change_household_module(household_id: int, module_key: str, payload: ModuleChange,
                             db: Session = Depends(get_db_session), principal: PlatformPrincipal = Depends(_owner)):
     return _change(db, principal, module_key, household_id, payload)
+
+
+@router.get("/billing")
+def billing(db: Session = Depends(get_db_session), _: PlatformPrincipal = Depends(_owner)):
+    return owner_management.payment_metrics(db)
+
+
+@router.get("/households/{household_id}/payments")
+def payments(household_id:int, db: Session = Depends(get_db_session), _: PlatformPrincipal = Depends(_owner)):
+    get_household_or_404(db,household_id)
+    state=stripe_payments.settings_for(db,household_id)
+    if locked:=plan_rates.locked_rate(db,household_id):
+        state["locked_rate"]=locked
+    return state
+
+
+@router.post("/households/{household_id}/payments")
+def change_payments(household_id:int,payload:ModuleChange,db: Session = Depends(get_db_session),
+                    principal: PlatformPrincipal = Depends(_owner)):
+    if not has_recent_reauth(principal.auth_session):
+        raise HTTPException(403, "Recent reauthentication required.")
+    get_household_or_404(db, household_id)
+    if not stripe_payments.configured():
+        raise HTTPException(503, "Stripe is not configured.")
+    if payload.enabled and not plan_rates.latest(db):
+        raise HTTPException(409,"Publish Family Plus rates before enabling payments.")
+    if not db.get(PaymentSettings,household_id):
+        db.add(PaymentSettings(household_id=household_id))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+    with stripe_payments.operation(db,household_id) as row:
+        db.refresh(row)
+        if row.enabled != payload.expected_enabled or row.enabled == payload.enabled:
+            raise HTTPException(409,"Payment settings changed. Reload and try again.")
+        if not payload.enabled:
+            stripe_payments.stop_renewal(db,row)
+        row.enabled=payload.enabled
+        audit.record_platform_audit(db,"billing.payments_changed",actor_platform_user_id=principal.user.id,
+                                    household_id=household_id,reason=payload.reason,
+                                    details={"previous_enabled":payload.expected_enabled,"enabled":payload.enabled})
+    state=stripe_payments.settings_for(db,household_id)
+    if locked:=plan_rates.locked_rate(db,household_id):
+        state["locked_rate"]=locked
+    return state
+
+
+@router.get("/rates")
+def rates(db: Session = Depends(get_db_session), _: PlatformPrincipal = Depends(_owner)):
+    return {**plan_rates.snapshot(plan_rates.latest(db)), "configured":stripe_payments.configured()}
+
+
+@router.post("/rates")
+def publish_rates(payload: RateChange,db: Session = Depends(get_db_session),
+                  principal: PlatformPrincipal = Depends(_owner)):
+    if not has_recent_reauth(principal.auth_session):
+        raise HTTPException(403,"Recent reauthentication required.")
+    if not stripe_payments.configured():
+        raise HTTPException(503,"Stripe is not configured.")
+    row=plan_rates.publish(db,stripe_payments.gateway(),payload)
+    audit.record_platform_audit(db,"billing.rates_published",actor_platform_user_id=principal.user.id,
+                                reason=payload.reason,details=plan_rates.snapshot(row))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409,"Rates changed. Review before publishing.") from None
+    return {**plan_rates.snapshot(row),"configured":True}

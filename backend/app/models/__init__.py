@@ -4,7 +4,7 @@ from app.models.discovery import (
     DiscoveryPackageVersion,
     DiscoveryPackageGrant,
 )
-from app.models.billing import BillingAccount, BillingCustomerReference, BillingEvent, HouseholdEntitlement, Subscription
+from app.models.billing import PlanRates, PaymentSettings, BillingAccount, BillingCustomerReference, BillingEvent, HouseholdEntitlement, Subscription
 from app.models.chores import (
     Chore,
     ChoreAllowedChild,
@@ -122,6 +122,8 @@ ALL_MODELS = (*FAMILY_TREE_MODELS,
     SupportCase,
     SupportCaseNote,
     BillingAccount,
+    PaymentSettings,
+    PlanRates,
     BillingCustomerReference,
     Subscription,
     BillingEvent,

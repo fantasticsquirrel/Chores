@@ -13,6 +13,8 @@ import { Button, FormField, TextInput } from "../ui";
 
 export function ModuleConfirmation({
   module,
+  impact,
+  verb,
   scope,
   pending,
   returnFocusTo,
@@ -20,7 +22,9 @@ export function ModuleConfirmation({
   onConfirm,
   onClose,
 }: {
-  module: ModuleAccessSummary;
+  module: Pick<ModuleAccessSummary, "enabled" | "name">;
+  impact?: string;
+  verb?: string;
   scope: string;
   pending: boolean;
   returnFocusTo: HTMLElement | null;
@@ -34,7 +38,8 @@ export function ModuleConfirmation({
   const form = useRef<HTMLFormElement>(null);
   const restoreFrame = useRef<number | null>(null);
   useEffect(() => {
-    if (restoreFrame.current !== null) cancelAnimationFrame(restoreFrame.current);
+    if (restoreFrame.current !== null)
+      cancelAnimationFrame(restoreFrame.current);
     restoreFrame.current = null;
     form.current?.querySelector<HTMLInputElement>("input")?.focus();
     return () => {
@@ -100,15 +105,18 @@ export function ModuleConfirmation({
         aria-labelledby="module-confirm-title"
         aria-describedby="module-confirm-impact"
       >
-        <h3 id="module-confirm-title">Confirm module change</h3>
+        <h3 id="module-confirm-title">
+          {impact ? "Confirm payment change" : "Confirm module change"}
+        </h3>
         <p id="module-confirm-impact">
           <strong>
-            {module.enabled ? "Disable" : "Enable"} {module.name}
+            {verb ?? (module.enabled ? "Disable" : "Enable")} {module.name}
           </strong>{" "}
           · {scope}.{" "}
-          {scope === "All households (global)"
-            ? "This changes availability across every household; existing household opt-ins and user grants are preserved."
-            : "This changes only this household’s stored opt-in. Global availability and user grants still apply."}
+          {impact ??
+            (scope === "All households (global)"
+              ? "This changes availability across every household; existing household opt-ins and user grants are preserved."
+              : "This changes only this household’s stored opt-in. Global availability and user grants still apply.")}
         </p>
         <form ref={form} tabIndex={-1} onSubmit={submit} className="ops-stack">
           <fieldset disabled={pending} className="ops-stack">

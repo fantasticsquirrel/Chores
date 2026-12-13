@@ -1,0 +1,21 @@
+# Family Plus web billing
+
+The platform owner manages a household account, separately from parent and child logins and the allowance ledger. A household starts with purchases off. Only its current owner can start checkout or open the portal. Existing household features remain available regardless of subscription state. This change adds no native purchase flow.
+
+## Sandbox rollout
+
+1. Install backend dependencies and upgrade Alembic to head in an isolated database. Use one Stripe sandbox per environment and separate databases for sandbox and live IDs.
+2. Create a Family Plus product. Configure a Stripe customer portal with invoices, payment methods and cancellation at period end. Disable subscription updates and plan switching. Store the product and portal configuration IDs in `STRIPE_PRODUCT_ID` and `STRIPE_PORTAL_CONFIGURATION_ID`. Set `STRIPE_APP_URL` to the trusted HTTPS app base including `/chore`. Supply `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` from the server secret store. Restart the server. A configured indicator checks local configuration only.
+3. Register `POST /chore-api/billing/stripe/webhook` with its own signing secret for customer.subscription.created, updated, deleted, paused and resumed events. Preserve the raw request body and Stripe-Signature. Monitor failed deliveries and retry after fixing configuration. A price mismatch needs operator review. Never switch existing subscribers to a different Price in Stripe.
+4. In the web owner console under `/chore/ops`, publish monthly and annual **total** amounts in USD. Review both, supply the change reason, password and MFA. Enable payments on one test household. Check the household owner's Account → Subscription page. Exercise both intervals, promotion codes, abandoned checkout, failed payments, portal cancellation, renewal and webhook redelivery with Stripe test mode and test clocks. Verify receipts and any tax or refund handling in Stripe before approving live use.
+5. Publish a second pair of prices. An already opened Stripe Checkout retains its quote until it expires. Starting checkout from stale account data requires a refresh. Existing subscriptions retain their Stripe Price through renewals and discount expiration. A new subscription after cancellation takes the then-current price. Enabling payments never subscribes or restarts renewal.
+
+Disabling payments blocks checkout and portal entry, expires an open checkout, and requests cancellation at the end of the subscription period. It does not void existing invoices, refund charges, revoke an already issued portal session or reverse completed transactions. Verify the cancellation and review outstanding invoices in Stripe. Do not remove keys or disable webhook delivery while subscriptions are outstanding. Discounts come from Stripe promotion codes. Base rates exclude discounts and taxes. Stripe invoices are the source for the actual amount owed. No revenue is inferred from account counts.
+
+Publishing appends a version with new Price IDs only for changed intervals. Earlier versions must be retained. Failed or competing writes may leave unused Prices in Stripe. Check references before archiving. Checkout and signed events use a short per-household lease and idempotency keys. Stripe retries events that arrive while another billing operation is busy. Never roll back the database or migration while live subscriptions depend on these records.
+
+## Design references
+
+- [Stripe prices](https://docs.stripe.com/products-prices/manage-prices), [discounts](https://docs.stripe.com/billing/subscriptions/coupons), [hosted checkout](https://docs.stripe.com/payments/checkout/build-subscriptions) and [customer portal](https://docs.stripe.com/customer-management/configure-portal)
+- [Webhook signatures and delivery](https://docs.stripe.com/webhooks), [idempotency](https://docs.stripe.com/api/idempotent_requests), [session expiry](https://docs.stripe.com/api/checkout/sessions/expire) and [period-end cancellation](https://docs.stripe.com/billing/subscriptions/cancel)
+- [Carbon data tables](https://carbondesignsystem.com/components/data-table/usage/) informed the combination of search, filtering, pagination and detail views. Results are normal links with arrow shortcuts and a live count.

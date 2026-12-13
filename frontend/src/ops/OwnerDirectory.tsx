@@ -1,5 +1,11 @@
-import { useCallback, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button, Card, FormField, InlineNotice, TextInput } from "../ui";
 import { opsApi } from "./api/client";
 import { useOpsRead } from "./useOpsRead";
@@ -9,10 +15,58 @@ export function OwnerDirectory() {
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const options = [
+    "none",
+    "active",
+    "trialing",
+    "billing_retry",
+    "canceled_active",
+    "grace_period",
+    "revoked",
+    "expired",
+    "refunded",
+    "complimentary",
+  ];
+  const status = options.find((key) => key === params.get("status"));
+  const payments =
+    params.get("payments") === "on"
+      ? "on"
+      : params.get("payments") === "off"
+        ? "off"
+        : undefined;
+  const results = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  function filter(key: string, value: string) {
+    setOffset(0);
+    setParams(
+      (prev) => {
+        if (value) prev.set(key, value);
+        else prev.delete(key);
+        return prev;
+      },
+      { replace: true },
+    );
+  }
+  useEffect(() => {
+    if (query === draft.trim()) return;
+    const timer = window.setTimeout(() => {
+      setOffset(0);
+      setQuery(draft.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [draft, query]);
   const read = useOpsRead(
     useCallback(
-      () => opsApi.listOwnerHouseholds({ query, offset, limit: 25 }),
-      [query, offset],
+      () =>
+        opsApi.listOwnerHouseholds({
+          query,
+          offset,
+          limit: 25,
+          ...(payments && { payments }),
+          ...(status && { status }),
+        }),
+      [query, offset, payments, status],
     ),
   );
   function search(event: FormEvent) {
@@ -22,6 +76,7 @@ export function OwnerDirectory() {
     setQuery(draft.trim());
   }
   function clear() {
+    setParams({}, { replace: true });
     setDraft("");
     setQuery("");
     setOffset(0);
@@ -34,10 +89,23 @@ export function OwnerDirectory() {
         Browse all households or search any adult member’s email, household
         name, or ID. Owner email is redacted.
       </p>
-      <form className="ops-search" onSubmit={search}>
+      <form ref={form} className="ops-search" onSubmit={search}>
         <FormField label="Household name, ID, or member email">
           <TextInput
             type="search"
+            autoComplete="off"
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" && query === draft.trim()) {
+                e.preventDefault();
+                results.current?.querySelector("a")?.focus();
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setDraft("");
+                setQuery("");
+                setOffset(0);
+              }
+            }}
             maxLength={200}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -46,7 +114,34 @@ export function OwnerDirectory() {
         <Button type="submit">Search</Button>
         <Button onClick={clear}>Clear search</Button>
       </form>
-      {read.pending ? (
+      <div className="ops-actions">
+        <FormField label="Payments">
+          <select
+            className="ui-control"
+            value={payments ?? ""}
+            onChange={(e) => filter("payments", e.target.value)}
+          >
+            <option value="">All households</option>
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </select>
+        </FormField>
+        <FormField label="Subscription">
+          <select
+            className="ui-control"
+            value={status ?? ""}
+            onChange={(e) => filter("status", e.target.value)}
+          >
+            <option value="">All statuses</option>
+            {options.map((key) => (
+              <option value={key} key={key}>
+                {key === "none" ? "No subscription" : key.replace(/_/g, " ")}
+              </option>
+            ))}
+          </select>
+        </FormField>
+      </div>
+      {read.pending || query !== draft.trim() ? (
         <p role="status">Loading households…</p>
       ) : read.error ? (
         <InlineNotice variant="error">
@@ -58,7 +153,20 @@ export function OwnerDirectory() {
           {read.data.items.length === 0 ? (
             <p>No households found.</p>
           ) : (
-            <div className="ops-result-list">
+            <div
+              ref={results}
+              className="ops-result-list"
+              onKeyDown={(e) => {
+                if (!["ArrowDown", "ArrowUp", "Escape"].includes(e.key)) return;
+                e.preventDefault();
+                const links = Array.from(e.currentTarget.querySelectorAll("a"));
+                const index = links.indexOf(e.target as HTMLAnchorElement);
+                if (e.key === "Escape" || (e.key === "ArrowUp" && index === 0))
+                  form.current?.querySelector("input")?.focus();
+                else links[index + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+              }}
+            >
+              <small role="status">{read.data.total} matching households</small>
               {read.data.items.map((item) => (
                 <Link
                   className="ops-result"

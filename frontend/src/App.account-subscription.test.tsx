@@ -37,7 +37,9 @@ describe("household account subscription", () => {
     });
 
     renderAccount();
-    fireEvent.click(await screen.findByRole("button", { name: "Subscription" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Subscription" }),
+    );
 
     expect(
       await screen.findByRole("heading", { name: "Subscription" }),
@@ -79,7 +81,7 @@ describe("household account subscription", () => {
     },
   );
 
-  it("defers server-advertised billing actions without calling the absent action endpoint", async () => {
+  it("starts owner checkout and rejects redirects outside Stripe", async () => {
     vi.spyOn(apiClient, "getCurrentSession").mockResolvedValue({
       user: {
         id: 1,
@@ -98,18 +100,22 @@ describe("household account subscription", () => {
       expires_at: null,
       current_period_ends_at: null,
       available_actions: [
-        { key: "start_subscription", label: "Choose a plan" },
+        { key: "monthly", rate_version: "3", label: "Choose a plan" },
       ],
     });
     renderAccount();
-    fireEvent.click(await screen.findByRole("button", { name: "Subscription" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Subscription" }),
+    );
     const action = await screen.findByRole("button", { name: "Choose a plan" });
-    expect(action).toBeDisabled();
-    expect(
-      screen.queryByRole("button", { name: /manage/i }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Billing actions are not available yet."),
-    ).toBeVisible();
+    const start = vi
+      .spyOn(apiClient, "startBillingAction")
+      .mockResolvedValue({ message: "", redirect_url: "https://example.com" });
+    fireEvent.click(action);
+    expect(start).toHaveBeenCalledWith({ action: "monthly", rate_version: 3 });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not open Stripe",
+    );
+    expect(action).toBeEnabled();
   });
 });

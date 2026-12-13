@@ -66,6 +66,10 @@ function mockOps(role: PlatformOpsRole) {
     },
     csrf_token: null,
   });
+  vi.spyOn(opsApi, "getPayments").mockResolvedValue({
+    configured: true,
+    enabled: false,
+  });
   vi.spyOn(opsApi, "getHousehold").mockResolvedValue(detail);
   vi.spyOn(opsApi, "listHouseholdEvents").mockResolvedValue([
     {

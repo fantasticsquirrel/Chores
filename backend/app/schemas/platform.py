@@ -16,6 +16,7 @@ class BillingStatusResponse(BaseModel):
     plan_name: str | None = None
     expires_at: datetime | None = None
     current_period_ends_at: datetime | None = None
+    locked_rate: dict[str, str | int | bool] | None = None
     available_actions: list[dict[str, str]] = Field(default_factory=list)
 
 

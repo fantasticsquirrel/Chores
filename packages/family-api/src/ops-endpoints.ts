@@ -16,6 +16,9 @@ import type {
   OwnerHouseholdPage,
   OwnerHouseholdQuery,
   OwnerOverview,
+  PaymentSettings,
+  RateSheet,
+  PaymentMetrics,
   OwnerPagination,
   OpsReauthRequest,
   OpsReconcileRequest,
@@ -38,6 +41,9 @@ export const opsApiRoutes = {
   householdAudit: (id: number) => `/households/${id}/audit`,
   householdComplimentary: (id: number) => `/households/${id}/complimentary`,
   householdReconcile: (id: number) => `/households/${id}/reconcile`,
+  rates: "/owner/rates",
+  paymentMetrics: "/owner/billing",
+  payments: (id: number) => `/owner/households/${id}/payments`,
   ownerOverview: "/owner/overview",
   ownerHouseholds: "/owner/households",
   ownerModules: "/owner/modules",
@@ -61,15 +67,46 @@ export abstract class OpsApiEndpoints {
   ): Promise<TResponse>;
   protected abstract postNoContent(path: string): Promise<void>;
 
+  getRates(): Promise<RateSheet> {
+    return this.get(opsApiRoutes.rates);
+  }
+  setRates(payload: {
+    expected_version: number;
+    monthly: number;
+    annual: number;
+    reason: string;
+  }): Promise<RateSheet> {
+    return this.post(opsApiRoutes.rates, payload);
+  }
+  getPaymentMetrics(): Promise<PaymentMetrics> {
+    return this.get(opsApiRoutes.paymentMetrics);
+  }
+  getPayments(id: number): Promise<PaymentSettings> {
+    return this.get(opsApiRoutes.payments(id));
+  }
+  setPayments(
+    id: number,
+    payload: ModuleAccessChange,
+  ): Promise<PaymentSettings> {
+    return this.post(opsApiRoutes.payments(id), payload);
+  }
   getOwnerOverview(): Promise<OwnerOverview> {
     return this.get(opsApiRoutes.ownerOverview);
   }
   listOwnerHouseholds({
     query = "",
+    payments,
+    status,
     offset = 0,
     limit = 25,
   }: OwnerHouseholdQuery = {}): Promise<OwnerHouseholdPage> {
-    return this.get(opsApiRoutes.ownerHouseholds, { query, offset, limit });
+    return this.get(opsApiRoutes.ownerHouseholds, {
+      query,
+      offset,
+      limit,
+      payments,
+      status,
+    });
   }
   listGlobalModules(): Promise<GlobalModule[]> {
     return this.get(opsApiRoutes.ownerModules);

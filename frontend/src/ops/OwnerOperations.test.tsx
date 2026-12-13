@@ -77,6 +77,10 @@ async function confirm() {
 describe("owner operations", () => {
   it("confirms household scope, preserves masked stored opt-in, and paginates safe account roles", async () => {
     session();
+    vi.spyOn(opsApi, "getPayments").mockResolvedValue({
+      enabled: false,
+      configured: true,
+    });
     vi.spyOn(opsApi, "getHousehold").mockResolvedValue({
       id: 42,
       name: "Smith household",
@@ -156,6 +160,14 @@ describe("owner operations", () => {
       await screen.findByRole("cell", { name: "PARENT ADMIN" }),
     ).toBeVisible();
     expect(screen.getByRole("cell", { name: "Household owner" })).toBeVisible();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Enable payments" }),
+    );
+    const prompt = await screen.findByRole("dialog", {
+      name: "Confirm payment change",
+    });
+    expect(prompt).toHaveTextContent("Smith household");
+    fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
     expect(screen.getByText("Globally disabled")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Next accounts" }));
     expect(await screen.findByRole("cell", { name: "Inactive" })).toBeVisible();
@@ -209,6 +221,18 @@ describe("owner operations", () => {
   afterEach(() => vi.restoreAllMocks());
   it("lands on live overview, applies theme, and links distinct owner routes", async () => {
     session();
+    vi.spyOn(opsApi, "getRates").mockResolvedValue({
+      configured: true,
+      monthly: 999,
+      annual: 9990,
+      version: 2,
+    });
+    vi.spyOn(opsApi, "getPaymentMetrics").mockResolvedValue({
+      enabled: 12,
+      configured: true,
+      statuses: { billing_retry: 3, active: 16 },
+      weeks: [{ start: "2026-12-01", count: 5 }],
+    });
     vi.spyOn(opsApi, "getOwnerOverview").mockResolvedValue({
       household_count: 19,
       account_count: 62,
@@ -222,6 +246,19 @@ describe("owner operations", () => {
     ).toBeVisible();
     expect(await screen.findByText("19")).toBeVisible();
     expect(screen.getByText("58 of 62")).toBeVisible();
+    expect(
+      await screen.findByRole("link", { name: /billing retry/i }),
+    ).toHaveAttribute("href", "/ops/households?status=billing_retry");
+    expect(screen.getByText("New households")).toBeVisible();
+    fireEvent.change(await screen.findByLabelText("Monthly (USD)"), {
+      target: { value: "12.49" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Review rates" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("$12.49 monthly");
+    expect(dialog).toHaveTextContent(
+      "Existing subscriptions keep their base rate",
+    );
     expect(
       screen.getByRole("link", { name: "Global modules" }),
     ).toHaveAttribute("href", "/ops/modules");
@@ -240,6 +277,43 @@ describe("owner operations", () => {
     ).not.toBeInTheDocument();
     expect(overview).not.toHaveBeenCalled();
     expect(modules).not.toHaveBeenCalled();
+  });
+  it("filters live household matches and supports arrow navigation", async () => {
+    session();
+    const list = vi.spyOn(opsApi, "listOwnerHouseholds").mockResolvedValue({
+      total: 1,
+      offset: 0,
+      limit: 25,
+      items: [
+        {
+          id: 9,
+          name: "Maple",
+          timezone: "UTC",
+          billing_status: "active",
+          owner_email: "m***@example.com",
+          active_account_count: 1,
+          account_count: 1,
+        },
+      ],
+    });
+    page("/ops/households?payments=on");
+    const input = await screen.findByLabelText(
+      "Household name, ID, or member email",
+    );
+    fireEvent.change(input, { target: { value: "Map" } });
+    await waitFor(() =>
+      expect(list).toHaveBeenLastCalledWith({
+        query: "Map",
+        payments: "on",
+        offset: 0,
+        limit: 25,
+      }),
+    );
+    const link = await screen.findByRole("link", { name: /Maple/ });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(link).toHaveFocus();
+    fireEvent.keyDown(link, { key: "Escape" });
+    expect(input).toHaveFocus();
   });
   it("browses, retries true directory failure, searches member email, paginates and clears", async () => {
     session();
@@ -321,7 +395,9 @@ describe("owner operations", () => {
       "Saved. Readback failed",
     );
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Global modules" })).toHaveFocus(),
+      expect(
+        screen.getByRole("heading", { name: "Global modules" }),
+      ).toHaveFocus(),
     );
     expect(
       screen.queryByLabelText("Current operator password"),
@@ -354,12 +430,17 @@ describe("owner operations", () => {
     const setAttribute = Element.prototype.setAttribute;
     const disabled = vi
       .spyOn(Element.prototype, "setAttribute")
-      .mockImplementation(function (this: Element, name: string, value: string) {
+      .mockImplementation(function (
+        this: Element,
+        name: string,
+        value: string,
+      ) {
         if (
           name === "disabled" &&
           this instanceof HTMLButtonElement &&
           document.activeElement === this
-        ) this.blur();
+        )
+          this.blur();
         setAttribute.call(this, name, value);
       });
     try {

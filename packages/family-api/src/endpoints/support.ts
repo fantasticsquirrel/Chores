@@ -1,6 +1,8 @@
 import { FamilyApiClientCore, type RequestOptions } from "../client-core";
 import type {
   BillingStatusResponse,
+  BillingActionRequest,
+  BillingActionResponse,
   HouseholdOwnershipResponse,
   TransferHouseholdOwnershipRequest,
 } from "../models/account";
@@ -117,7 +119,9 @@ export abstract class FamilySupportApiEndpoints extends FamilyApiClientCore {
   }
 
   async getHouseholdOwnership(): Promise<HouseholdOwnershipResponse> {
-    return this.get<HouseholdOwnershipResponse>(familyApiRoutes.householdOwnership);
+    return this.get<HouseholdOwnershipResponse>(
+      familyApiRoutes.householdOwnership,
+    );
   }
 
   async transferHouseholdOwnership(
@@ -127,6 +131,15 @@ export abstract class FamilySupportApiEndpoints extends FamilyApiClientCore {
       HouseholdOwnershipResponse,
       TransferHouseholdOwnershipRequest
     >(familyApiRoutes.householdOwnershipTransfer, payload);
+  }
+
+  async startBillingAction(
+    body: BillingActionRequest,
+  ): Promise<BillingActionResponse> {
+    return this.post<BillingActionResponse, BillingActionRequest>(
+      familyApiRoutes.billing + "/actions",
+      body,
+    );
   }
 
   async getBillingStatus(): Promise<BillingStatusResponse> {

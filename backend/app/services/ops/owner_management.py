@@ -4,12 +4,12 @@ Read paths deliberately do not call catalog/billing seed-on-read helpers. Mutati
 callers own commit/rollback; a write lock covers missing-row source defaults and
 the global gate as well as the household flag and its append-only audit record.
 """
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import case, String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from fastapi import HTTPException
 
-from app.models.billing import HouseholdEntitlement
+from app.models.billing import HouseholdEntitlement, PaymentSettings
 from app.models.enums import UserRole
 from app.models.identity import Household, User
 from app.models.modules import HouseholdModuleAccess, Module
@@ -46,15 +46,16 @@ def overview(db: Session) -> dict:
     }
 
 
-def _account_counts(db: Session, household_id: int) -> tuple[int, int]:
-    return (
-        db.scalar(select(func.count()).select_from(User).where(User.household_id == household_id)),
-        db.scalar(select(func.count()).select_from(User).where(User.household_id == household_id, User.active.is_(True))),
-    )
-
-
-def list_households(db: Session, query: str, offset: int, limit: int) -> dict:
-    statement = select(Household)
+def list_households(db: Session, query: str, offset: int, limit: int,
+                    payments: str | None = None, status: str | None = None) -> dict:
+    statement = select(Household.id)
+    if payments:
+        enabled = select(PaymentSettings.household_id).where(PaymentSettings.enabled.is_(True))
+        statement = statement.where(Household.id.in_(enabled) if payments == "on" else Household.id.not_in(enabled))
+    if status:
+        statement = statement.outerjoin(HouseholdEntitlement).where(
+            func.coalesce(HouseholdEntitlement.status, "NONE") == status.upper()
+        )
     normalized = query.strip().lower()
     if normalized:
         literal = normalized.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -70,16 +71,22 @@ def list_households(db: Session, query: str, offset: int, limit: int) -> dict:
             member_match,
         ))
     total = db.scalar(select(func.count()).select_from(statement.subquery()))
+    page = statement.order_by(Household.id).offset(offset).limit(limit).subquery()
+    counts = (select(User.household_id, func.count().label("total"),
+                     func.sum(case((User.active.is_(True), 1), else_=0)).label("active"))
+              .join(page, page.c.id == User.household_id).group_by(User.household_id).subquery())
+    rows = (select(Household, User.email, HouseholdEntitlement.status, counts.c.total, counts.c.active)
+            .join(page, Household.id == page.c.id)
+            .outerjoin(User, (User.id == Household.owner_user_id) & (User.household_id == Household.id))
+            .outerjoin(HouseholdEntitlement, HouseholdEntitlement.household_id == Household.id)
+            .outerjoin(counts, counts.c.household_id == Household.id).order_by(Household.id))
     items = []
-    for household in db.scalars(statement.order_by(Household.id).offset(offset).limit(limit)):
-        owner = db.get(User, household.owner_user_id)
-        entitlement = db.get(HouseholdEntitlement, household.id)
-        count, active = _account_counts(db, household.id)
+    for household, email, billing, count, active in db.execute(rows):
         items.append({
             "id": household.id, "name": household.name, "timezone": household.timezone,
-            "owner_email": redact_email(owner.email) if owner else "***",
-            "billing_status": entitlement.status.value if entitlement else "none",
-            "account_count": count, "active_account_count": active,
+            "owner_email": redact_email(email) if email else "***",
+            "billing_status": billing.value if billing else "none",
+            "account_count": count or 0, "active_account_count": active or 0,
         })
     return {"items": items, "total": total, "offset": offset, "limit": limit}
 
@@ -142,7 +149,7 @@ def list_household_modules(db: Session, household_id: int) -> list[dict]:
     stored = dict(db.execute(select(HouseholdModuleAccess.module_key, HouseholdModuleAccess.enabled).where(
         HouseholdModuleAccess.household_id == household_id,
     )).all())
-    return [household_module(module, stored.get(module.key, source_default(module.key)), flags[module.key])
+    return [household_module(module, stored.get(module.key, module.key not in {"family-tree", "discovery-lab"}), flags[module.key])
             for module in AVAILABLE_MODULES]
 
 
@@ -173,7 +180,7 @@ def change_module(db: Session, *, module_key: str, household_id: int | None,
         previous = flags[module_key]
     else:
         stored = db.get(HouseholdModuleAccess, (household_id, module_key))
-        previous = stored.enabled if stored is not None else source_default(module_key)
+        previous = stored.enabled if stored is not None else module_key not in {"family-tree", "discovery-lab"}
     if previous != expected_enabled:
         raise HTTPException(409, "Module state changed. Reload before trying again.")
     if not enabled and module_key == MODULE_ADMIN:
@@ -194,3 +201,27 @@ def change_module(db: Session, *, module_key: str, household_id: int | None,
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return household_module(module, enabled, flags[module_key])
+
+
+def payment_metrics(db: Session) -> dict:
+    from datetime import UTC, datetime, timedelta
+    from app.services.stripe_payments import configured
+
+    today = datetime.now(UTC).date()
+    start = today - timedelta(days=27)
+    day = func.date(Household.created_at)
+    signups = {str(date): n for date, n in db.execute(select(day, func.count()).where(
+        Household.created_at >= start).group_by(day))}
+    status = HouseholdEntitlement.status
+    distribution = {key.value if key else "none": n for key,n in db.execute(
+        select(status, func.count()).select_from(Household).outerjoin(
+            HouseholdEntitlement, Household.id==HouseholdEntitlement.household_id
+        ).group_by(func.coalesce(status,"NONE")))}
+    return {
+        "configured": configured(),
+        "enabled": db.scalar(select(func.count()).select_from(PaymentSettings).where(PaymentSettings.enabled.is_(True))),
+        "statuses": distribution,
+        "weeks": [{"start": start+timedelta(days=i),
+                   "count":sum(signups.get(str(start+timedelta(days=j)),0) for j in range(i,i+7))}
+                  for i in range(0,28,7)]
+    }

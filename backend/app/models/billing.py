@@ -72,3 +72,30 @@ def _immutable(*_: object, **__: object) -> None:
 
 event.listen(BillingEvent, "before_update", _immutable)
 event.listen(BillingEvent, "before_delete", _immutable)
+
+
+class PaymentSettings(Base):
+    __tablename__ = "household_payment_settings"
+
+    household_id: Mapped[int] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    checkout_id: Mapped[str | None] = mapped_column(String(255))
+    attempt: Mapped[str | None] = mapped_column(String(36))
+    busy_until: Mapped[int] = mapped_column(default=0)
+    checkout_price: Mapped[str | None] = mapped_column(String(255))
+    locked_price: Mapped[str | None] = mapped_column(String(255))
+    discounted: Mapped[bool] = mapped_column(default=False)
+
+
+class PlanRates(TimestampMixin, Base):
+    """An immutable pair of recurring USD prices. Latest version is offered to new buyers."""
+    __tablename__ = "plan_rates"
+    version: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    monthly: Mapped[int]
+    annual: Mapped[int]
+    monthly_price: Mapped[str] = mapped_column(String(255), index=True)
+    annual_price: Mapped[str] = mapped_column(String(255), index=True)
+
+
+event.listen(PlanRates, "before_update", _immutable)
+event.listen(PlanRates, "before_delete", _immutable)

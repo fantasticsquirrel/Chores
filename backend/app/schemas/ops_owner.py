@@ -1,7 +1,7 @@
 """Narrow owner-console contracts; never expose identity credential fields."""
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 
 class ModuleChange(BaseModel):
@@ -73,3 +73,11 @@ class OwnerAccounts(BaseModel):
     total: int
     offset: int
     limit: int
+
+
+class RateChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_version: Annotated[int, Field(ge=0)]
+    monthly: Annotated[int, Field(ge=50, le=99999999)]
+    annual: Annotated[int, Field(ge=50, le=99999999)]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]

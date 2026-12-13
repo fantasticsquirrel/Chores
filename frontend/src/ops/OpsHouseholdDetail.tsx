@@ -9,6 +9,7 @@ import { Button, Card, FormField, InlineNotice, TextInput } from "../ui";
 import { formatApiError } from "../lib/errors";
 import { opsApi } from "./api/client";
 import { useOpsAuth } from "./auth/OpsAuthState";
+import { OwnerPayments } from "./OwnerPayments";
 import { OwnerModules } from "./OwnerModules";
 import { OwnerAccounts } from "./OwnerAccounts";
 function OpsStatus({ title, body }: { title: string; body: string }) {
@@ -132,6 +133,14 @@ export function OpsHouseholdDetailPage(): ReactElement {
           </div>
         </dl>
       </Card>
+      {session?.user.role === "PLATFORM_OWNER" && (
+        <OwnerPayments
+          key={id}
+          id={id}
+          name={detail.name}
+          onSaved={retryAudit}
+        />
+      )}
       <SummaryList
         title="Entitlements"
         empty="No entitlements."

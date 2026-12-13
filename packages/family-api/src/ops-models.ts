@@ -118,6 +118,8 @@ export interface OwnerPagination {
 }
 export interface OwnerHouseholdQuery extends OwnerPagination {
   query?: string;
+  payments?: "on" | "off";
+  status?: string;
 }
 export interface ModuleAccessChange {
   enabled: boolean;
@@ -149,4 +151,26 @@ export interface OwnerAccount {
 }
 export interface OwnerAccountPage extends OwnerPage<OwnerAccount> {
   household_id: number;
+}
+
+export interface RateSheet {
+  configured: boolean;
+  version: number;
+  monthly: number | null;
+  annual: number | null;
+}
+export interface PaymentSettings {
+  locked_rate?: {
+    interval: "monthly" | "annual";
+    cents: number;
+    discounted: boolean;
+  } | null;
+  enabled: boolean;
+  configured: boolean;
+}
+export interface PaymentMetrics {
+  configured: boolean;
+  enabled: number;
+  statuses: Record<string, number>;
+  weeks: { start: string; count: number }[];
 }

@@ -286,3 +286,49 @@
     padding: 1rem;
   }
 }
+
+.ops-root .ops-graphs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+.ops-root .ops-bar {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 8rem) minmax(3rem, 1fr) auto;
+  gap: 0.8rem;
+  padding-block: 0.55rem;
+  text-transform: capitalize;
+  font-variant-numeric: tabular-nums;
+}
+.ops-root .ops-bar [aria-hidden] {
+  border-radius: 0.5rem;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+.ops-root .ops-bar i {
+  display: block;
+  height: 0.7rem;
+  background: var(--accent-cyan);
+  border-radius: inherit;
+}
+.ops-root .ops-graphs section:last-child i {
+  background: var(--ring-focus);
+}
+.ops-root .ops-actions .ui-field {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+.ops-root .ops-rate-form,
+.ops-root .ops-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+.ops-root .ops-rate-form label {
+  margin: 0;
+  flex: 1 1 11rem;
+  min-width: 0;
+}

@@ -178,6 +178,7 @@ const expectedMethodsByFile: Record<string, string[]> = {
     "requestRegistration",
     "setHouseholdModuleAccess",
     "setUserModuleAccess",
+    "startBillingAction",
     "transferHouseholdOwnership",
     "verifyRegistration",
   ],

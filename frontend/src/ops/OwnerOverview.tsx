@@ -2,6 +2,8 @@ import { useCallback } from "react";
 import { Link } from "react-router-dom";
 import { Button, Card, InlineNotice } from "../ui";
 import { opsApi } from "./api/client";
+import { MasterRates } from "./MasterRates";
+import { PaymentGraphs } from "./PaymentGraphs";
 import { useOpsRead } from "./useOpsRead";
 
 export function OwnerOverview() {
@@ -42,6 +44,8 @@ export function OwnerOverview() {
           </Card>
         </dl>
       ) : null}
+      <PaymentGraphs />
+      <MasterRates />
       <Card as="section">
         <h3>Operations boundaries</h3>
         <p>
