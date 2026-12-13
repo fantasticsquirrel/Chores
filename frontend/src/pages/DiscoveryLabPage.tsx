@@ -1,11 +1,10 @@
 import { groupExplorationVersions } from "../features/discovery-lab/lib/catalogGroups";
-import { AuthorizedPackage } from "../features/discovery-lab/packages/PackageRuntime";
-import { PackageAuthorPanel } from "../features/discovery-lab/packages/PackageAuthorPanel";
-import { useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { apiClient } from "../api";
 import { useAuth } from "../auth/useAuth";
 import { Button, InlineNotice } from "../ui";
+import { FinishExploration } from "../features/discovery-lab/components/FinishExploration";
 import { DiscoveryAccessPanel } from "../features/discovery-lab/components/DiscoveryAccessPanel";
 import { DiscoveryFilters } from "../features/discovery-lab/components/DiscoveryFilters";
 import { ExplorationArtwork } from "../features/discovery-lab/components/ExplorationArtwork";
@@ -14,8 +13,31 @@ import {
   EMPTY_DISCOVERY_FILTERS,
   filterExplorations,
 } from "../features/discovery-lab/lib/filters";
-import { ExplorationSimulation } from "../features/discovery-lab/simulations/ExplorationSimulation";
 import "../features/discovery-lab/discovery-lab.css";
+
+const AuthorizedPackage = lazy(() =>
+  import("../features/discovery-lab/packages/PackageRuntime").then(
+    (module) => ({
+      default: module.AuthorizedPackage,
+    }),
+  ),
+);
+
+const PackageAuthorPanel = lazy(() =>
+  import("../features/discovery-lab/packages/PackageAuthorPanel").then(
+    (module) => ({
+      default: module.PackageAuthorPanel,
+    }),
+  ),
+);
+
+const ExplorationSimulation = lazy(() =>
+  import("../features/discovery-lab/simulations/ExplorationSimulation").then(
+    (module) => ({
+      default: module.ExplorationSimulation,
+    }),
+  ),
+);
 
 function useDiscoveryIdentity() {
   const { user, status, moduleKeys, manageableModuleKeys } = useAuth();
@@ -212,19 +234,21 @@ export function DiscoveryExplorationPage() {
               className="discovery-experiment-stage"
               aria-label="Interactive experiment"
             >
-              {item.package ? (
-                <AuthorizedPackage
-                  key={`${identity}:${item.id}:${item.package.version}`}
-                  id={item.id}
-                  expectedChecksum={item.package.checksum}
-                  identity={identity}
-                />
-              ) : (
-                <ExplorationSimulation
-                  key={`${identity}:${item.id}`}
-                  explorationId={item.id}
-                />
-              )}
+              <Suspense fallback={<p>Loading experiment…</p>}>
+                {item.package ? (
+                  <AuthorizedPackage
+                    key={`${identity}:${item.id}:${item.package.version}`}
+                    id={item.id}
+                    expectedChecksum={item.package.checksum}
+                    identity={identity}
+                  />
+                ) : (
+                  <ExplorationSimulation
+                    key={`${identity}:${item.id}`}
+                    explorationId={item.id}
+                  />
+                )}
+              </Suspense>
             </section>
             {!lessonRunsInActivity && (
               <div className="discovery-learning-grid">
@@ -257,6 +281,11 @@ export function DiscoveryExplorationPage() {
                 </section>
               </div>
             )}
+            <FinishExploration
+              key={identity + item.id}
+              id={item.id}
+              subject={item.subject}
+            />
             <footer className="discovery-sources">
               <details>
                 <summary>
@@ -334,11 +363,13 @@ export function DiscoveryAccessPage() {
             <DiscoveryAccessPanel key={`${identity}:${packageRevision}`} />
           </div>
           {view === "authoring" && (
-            <PackageAuthorPanel
-              key={`packages:${identity}`}
-              identity={identity}
-              onPublished={() => setPackageRevision((value) => value + 1)}
-            />
+            <Suspense fallback={<p>Opening package authoring…</p>}>
+              <PackageAuthorPanel
+                key={`packages:${identity}`}
+                identity={identity}
+                onPublished={() => setPackageRevision((value) => value + 1)}
+              />
+            </Suspense>
           )}
         </>
       ) : (

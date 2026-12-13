@@ -176,7 +176,7 @@ def verify(directory, start):
     command.upgrade(cfg(), 'head')
     newest = snapshot()
     retained = {'homeschool_courses', 'homeschool_lessons', 'homeschool_course_assignments', 'homeschool_lesson_progress'}
-    assert set(newest) == set(after) | retained | {"discovery_exploration_access", "discovery_packages", "discovery_package_versions", "discovery_package_grants"}
+    assert set(newest) == set(after) | retained | {"discovery_exploration_access", "discovery_packages", "discovery_package_versions", "discovery_package_grants", "household_payment_settings", "plan_rates", "discovery_completions"}
     for table, old in after.items():
         if table in {"modules", "household_module_access"}:
             assert newest[table]['ddl'] == old['ddl'], table

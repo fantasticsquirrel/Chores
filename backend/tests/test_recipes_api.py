@@ -527,3 +527,24 @@ def test_recipe_variants_are_first_class_core_recipe_varieties(tmp_path: Path, m
         variant_detail = client.get(f"/chore-api/recipes/{thin.json()['id']}")
         assert variant_detail.status_code == 200
         assert variant_detail.json()["core_recipe"]["title"] == "Core Pizza Dough"
+
+
+def test_recipe_summaries_use_batched_queries(tmp_path,monkeypatch):
+    from sqlalchemy import event,select
+    from app.models.recipes import Recipe
+    from app.services.recipes.serialization import summaries
+
+    _configure_test_settings(tmp_path,monkeypatch)
+    parent,password=_create_user(email="parent@example.com")
+    with TestClient(app) as client:
+        headers=_login(client,parent,password)
+        for title in ["Pancakes","Waffles","Toast"]:
+            assert client.post("/chore-api/recipes",json=_recipe_payload(title=title),headers=headers).status_code==201
+        with get_session_factory(get_settings().database_url)() as session:
+            recipes=session.scalars(select(Recipe).order_by(Recipe.title.desc())).all()
+            calls=[]
+            event.listen(session.connection(),"before_cursor_execute",lambda *args:calls.append(args[2]))
+            rows=summaries(session,recipes)
+            assert [r["title"] for r in rows]==["Waffles","Toast","Pancakes"]
+            assert all(r["ingredient_count"]==2 for r in rows)
+            assert len(calls)<=5

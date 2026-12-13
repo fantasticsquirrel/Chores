@@ -9,7 +9,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 
-import { FamilyTreePage } from "./pages/FamilyTreePage";
+
 import { ParentDashboardPage } from "./pages/ParentDashboardPage";
 import { ParentChildrenPage } from "./pages/ParentChildrenPage";
 import { ParentChoresPage } from "./pages/ParentChoresPage";
@@ -40,8 +40,15 @@ import {
   type FamilyModuleKey,
 } from "./modules/registry";
 import { Button, Card, InlineNotice } from "./ui";
-import { OpsApp } from "./ops/OpsApp";
+
 import { ThemePicker, ThemeProvider } from "./theme";
+
+const OpsApp = lazy(() => import("./ops/OpsApp").then(({ OpsApp }) => ({ default: OpsApp })));
+const FamilyTreePage = lazy(() => import("./pages/FamilyTreePage").then(({ FamilyTreePage }) => ({ default: FamilyTreePage })));
+
+function TreeRoute() {
+  return <Suspense fallback={<p role="status">Opening Family Tree…</p>}><FamilyTreePage /></Suspense>;
+}
 
 // Learning graphics are loaded only after entering the module, not on chore routes.
 const DiscoveryLabPage = lazy(() =>
@@ -78,6 +85,18 @@ const navItems: NavItem[] = [
     label: "Today",
     roles: ["PARENT_ADMIN", "PARENT"],
   },
+  {
+    to: "/child/today",
+    label: "Child Today",
+    roles: ["CHILD"],
+    moduleKey: "chores",
+  },
+  {
+    to: "/child/history",
+    label: "My Money",
+    roles: ["CHILD"],
+    moduleKey: "chores",
+  },
   ...webModuleNavigationItems.flatMap((item) =>
     item.moduleKey === "chores"
       ? [
@@ -101,18 +120,6 @@ const navItems: NavItem[] = [
     to: "/notifications",
     label: "Notifications",
     roles: ["PARENT_ADMIN", "PARENT", "CHILD"],
-    moduleKey: "chores",
-  },
-  {
-    to: "/child/today",
-    label: "Child Today",
-    roles: ["CHILD"],
-    moduleKey: "chores",
-  },
-  {
-    to: "/child/history",
-    label: "My Money",
-    roles: ["CHILD"],
     moduleKey: "chores",
   },
 ];
@@ -404,7 +411,7 @@ function AppShell(): ReactElement {
 export default function App(): ReactElement {
   const { pathname } = useLocation();
   return pathname === "/ops" || pathname.startsWith("/ops/") ? (
-    <OpsApp />
+    <Suspense fallback={<p role="status">Opening operations…</p>}><OpsApp /></Suspense>
   ) : (
     <HouseholdApp />
   );
@@ -482,10 +489,10 @@ function HouseholdApp(): ReactElement {
                   path="/parent/dashboard"
                   element={<ParentDashboardPage />}
                 />
-                <Route path="/family-tree" element={<FamilyTreePage />} />
+                <Route path="/family-tree" element={<TreeRoute />} />
                 <Route
                   path="/family-tree/people/:personId"
-                  element={<FamilyTreePage />}
+                  element={<TreeRoute />}
                 />
                 <Route element={<ModuleProtectedRoute moduleKey="chores" />}>
                   <Route

@@ -93,4 +93,4 @@ STATUS: READY FOR PR REVIEW — `family-manager` keeps `/chore/` and `/chore-api
 ## Household payments and learning workflows (2026-12-13)
 
 - [x] Connect Family Plus to Stripe with versioned monthly and annual base rates and add owner payment controls, searchable household analytics and bounded directory queries.
-- [ ] Connect Discovery Lab completions to Homeschool and parent follow-up, review cross-module performance and verify the integrated changes.
+- [x] Connect Discovery Lab completions to Homeschool and parent follow-up, review cross-module performance and verify the integrated changes.

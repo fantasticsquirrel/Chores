@@ -1,5 +1,8 @@
 """Bundled exploration overrides and default-deny uploaded package grants."""
 
+from datetime import date
+from sqlalchemy import ForeignKey, Text, UniqueConstraint, Index
+
 from sqlalchemy import Boolean, ForeignKeyConstraint, String
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base, TimestampMixin
@@ -72,3 +75,33 @@ class DiscoveryPackageGrant(TimestampMixin, Base):
     package_id: Mapped[str] = mapped_column(String(80), primary_key=True)
     version: Mapped[str] = mapped_column(String(60), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class DiscoveryCompletion(TimestampMixin, Base):
+    __tablename__ = "discovery_completions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["child_id", "household_id"],
+            ["children.id", "children.household_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "household_id",
+            "child_id",
+            "exploration_id",
+            "date",
+            name="uq_exploration_day",
+        ),
+        Index("ix_discovery_pending", "household_id", "state", "id"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    household_id: Mapped[int]
+    child_id: Mapped[int]
+    exploration_id: Mapped[str] = mapped_column(String(80))
+    title: Mapped[str] = mapped_column(Text)
+    subject: Mapped[str] = mapped_column(Text)
+    date: Mapped[date]
+    state: Mapped[str] = mapped_column(String(20))
+    subject_id: Mapped[int | None] = mapped_column(
+        ForeignKey("homeschool_subjects.id", ondelete="SET NULL")
+    )

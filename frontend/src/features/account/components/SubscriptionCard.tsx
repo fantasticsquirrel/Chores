@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 
+import { useSearchParams } from "react-router-dom";
 import { apiClient } from "../../../api";
 import type { BillingStatus, BillingStatusResponse } from "../../../api/models";
 import { formatApiError } from "../../../lib/errors";
@@ -44,25 +45,50 @@ export function SubscriptionCard(): ReactElement {
     }
   }
 
+  const [params] = useSearchParams();
+  const returned = params.get("checkout") === "return";
+  const [refresh, setRefresh] = useState(0);
+  const [waiting, setWaiting] = useState(returned);
   useEffect(() => {
     let active = true;
-    void apiClient
-      .getBillingStatus()
-      .then((value) => {
-        if (active) setBilling(value);
-      })
-      .catch((loadError: unknown) => {
-        if (active) setError(formatApiError(loadError));
-      });
+    let timer: number | undefined;
+    let attempts = 0;
+    setWaiting(returned);
+    setError(null);
+    async function read() {
+      try {
+        const value = await apiClient.getBillingStatus();
+        if (!active) return;
+        setBilling(value);
+        if (returned && !value.locked_rate && attempts++ < 5) {
+          timer = window.setTimeout(() => void read(), 2000);
+        } else setWaiting(false);
+      } catch (e) {
+        if (active) {
+          setError(formatApiError(e));
+          setWaiting(false);
+        }
+      }
+    }
+    void read();
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [returned, refresh]);
 
   return (
     <Card as="section" className="subscription-card">
       <h2>Subscription</h2>
-      {billing === null && error === null ? (
+      {waiting && (
+        <p role="status">Checking with Stripe for your subscription…</p>
+      )}
+      {returned && !waiting && billing && !billing.locked_rate && (
+        <p>
+          Confirmation is still pending. Refresh before starting a new checkout.
+        </p>
+      )}
+      {billing === null && error === null && !waiting ? (
         <p role="status">Loading subscription…</p>
       ) : null}
       {error !== null ? (
@@ -108,6 +134,7 @@ export function SubscriptionCard(): ReactElement {
                   key={action.key}
                   type="button"
                   disabled={
+                    waiting ||
                     !!opening ||
                     !["monthly", "annual", "portal"].includes(action.key)
                   }
@@ -131,6 +158,17 @@ export function SubscriptionCard(): ReactElement {
           )}
         </>
       ) : null}
+      {!waiting && (error || actionError || returned) && (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setActionError("");
+            setRefresh((value) => value + 1);
+          }}
+        >
+          Refresh subscription
+        </Button>
+      )}
     </Card>
   );
 }

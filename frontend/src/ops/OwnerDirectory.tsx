@@ -166,7 +166,10 @@ export function OwnerDirectory() {
                 else links[index + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
               }}
             >
-              <small role="status">{read.data.total} matching households</small>
+              <small role="status">
+                {read.data.total} matching{" "}
+                {read.data.total === 1 ? "household" : "households"}
+              </small>
               {read.data.items.map((item) => (
                 <Link
                   className="ops-result"

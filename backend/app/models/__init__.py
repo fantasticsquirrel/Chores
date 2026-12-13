@@ -1,5 +1,6 @@
 from app.models.discovery import (
     DiscoveryExplorationAccess,
+    DiscoveryCompletion,
     DiscoveryPackage,
     DiscoveryPackageVersion,
     DiscoveryPackageGrant,
@@ -68,6 +69,7 @@ from app.models.family_tree import (
 
 ALL_MODELS = (*FAMILY_TREE_MODELS,
     DiscoveryExplorationAccess,
+    DiscoveryCompletion,
     DiscoveryPackage,
     DiscoveryPackageVersion,
     DiscoveryPackageGrant,

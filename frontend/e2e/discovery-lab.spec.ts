@@ -167,17 +167,8 @@ for (const viewport of [
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       const controlLabels: Record<string, string> = {
         "solar-system": "Model time",
-        gravity: "Timeline",
-        "sound-playground": "String length",
-        "bridge-builder": "Load position",
+        gravity: "Drop timeline",
         "river-sculptor": "Catchment slope",
-        "circuit-city": "Battery voltage",
-        "fraction-feast": "Selected slices",
-        "pattern-palace": "Motif rotation",
-        "caravan-crossroads": "Cargo units",
-        "pollinator-express": "Flight reach",
-        "chance-carnival": "Outcome 1 weight",
-        "machine-workshop": "Lift height",
       };
       const scene = page.getByRole("img").first();
       await page.waitForLoadState("networkidle");
@@ -188,7 +179,102 @@ for (const viewport of [
           .update(await scene.screenshot({ animations: "disabled" }))
           .digest("hex");
       const priorDrawing = await drawing();
-      if (id === "cell-explorer") {
+      // Guided lessons require a prediction before changing the apparatus.
+      const guided: Record<string, string[]> = {
+        "reflection-refraction": ["No transmitted ray", "Compare 40° and 43°"],
+        "moon-phases": [
+          "50%",
+          "Observe first quarter",
+          "Same fraction, opposite sides",
+          "Compare opposite quarters",
+        ],
+        photosynthesis: [
+          "Activity stays at zero",
+          "Compare light at zero water",
+        ],
+        "sound-playground": [
+          "Half as many cycles per second",
+          "Compare string lengths",
+          "Show 120 cm evidence",
+        ],
+        "bridge-builder": [
+          "Left support carries more",
+          "Compare load positions",
+          "Moment and deflection both double",
+          "Compare point loads",
+          "Show 16 kN evidence",
+        ],
+        "circuit-city": [
+          "All off in series; houses 1 and 3 on in parallel",
+          "Compare series and parallel",
+          "Current doubles; power and energy quadruple",
+          "Compare 6 V and 12 V",
+          "Toggle House 2",
+        ],
+        "fraction-feast": [
+          "The same amount",
+          "Compare 1/2 with 2/4",
+          "More than one whole",
+          "Combine 2/3 and 3/4",
+        ],
+        "pattern-palace": [
+          "Reflection",
+          "Compare the two transformations",
+          "72° overlap",
+          "Compare 3 and 4 pentagons",
+        ],
+        "caravan-crossroads": [
+          "More travel days",
+          "Compare wet and dry river plans",
+          "Oasis Trail",
+          "Compare mountain and oasis plans",
+        ],
+        "pollinator-express": [
+          "Gold trial flower",
+          "Compare the two second flowers",
+          "Show Violet trial evidence",
+        ],
+        "chance-carnival": ["Counts can differ", "Run 12 trials"],
+        "machine-workshop": [
+          "Less force, more rope",
+          "Set baseline",
+          "Use two sections",
+        ],
+        "heat-house": [
+          "Window power stays the same",
+          "Set baseline",
+          "Add 10 cm insulation",
+        ],
+        "pressure-tank": [
+          "Pressure doubles",
+          "Set baseline",
+          "Raise surface to 2 m",
+        ],
+        "moving-plates": [
+          "Different structures",
+          "Set baseline",
+          "Compare convergent boundary",
+        ],
+        "cloud-rain-lab": [
+          "Cloud only after more lift",
+          "Set baseline",
+          "Lift parcel to 1,600 m",
+        ],
+        "magnetic-fields": [
+          "Interaction stays the same",
+          "Set baseline",
+          "Reverse right magnet",
+        ],
+      };
+      if (guided[id]) {
+        for (const name of guided[id])
+          await page.getByRole("button", { name, exact: true }).click();
+        // The guided lift ends at the default 1,600 m. Compare it to the surface.
+        if (id === "cloud-rain-lab")
+          await page
+            .getByRole("slider", { name: "Parcel lift", exact: true })
+            .press("Home");
+      } else if (id === "cell-explorer") {
         await page
           .getByRole("button", { name: "Transfer one step", exact: true })
           .click();
@@ -263,12 +349,16 @@ for (const viewport of [
         for (let step = 0; step < 5; step++)
           await page.keyboard.press("ArrowRight");
       }
-      await expect.poll(drawing).not.toBe(priorDrawing);
+      await expect
+        .poll(drawing, {
+          message: `Scene should change after interacting with ${id}`,
+        })
+        .not.toBe(priorDrawing);
       if (id === "moon-phases") {
         await page
           .getByRole("button", { name: "Quarter", exact: true })
           .click();
-        await expect(page.locator(".dl-readout")).toContainText("50%");
+        await expect(page.locator(".moon-readout")).toContainText("50%");
       }
       await checkLayout(page);
       await page.screenshot({

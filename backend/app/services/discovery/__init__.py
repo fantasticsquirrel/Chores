@@ -122,32 +122,29 @@ def access_response(session: Session, child: Child) -> dict:
 def set_access(
     session: Session, child: Child, entries: list[dict], enabled: bool
 ) -> None:
+    scope = {"household_id": child.household_id, "child_id": child.id}
+    originals = {
+        row.exploration_id: row
+        for row in session.scalars(
+            select(DiscoveryExplorationAccess).filter_by(**scope)
+        )
+    }
+    packages = {
+        row.package_id: row
+        for row in session.scalars(select(DiscoveryPackageGrant).filter_by(**scope))
+    }
     for entry in entries:
+        key = entry["id"]
         if entry.get("package"):
-            key = {
-                "household_id": child.household_id,
-                "child_id": child.id,
-                "package_id": entry["id"],
-            }
-            row = session.get(DiscoveryPackageGrant, key)
+            row = packages.get(key)
             if row is None:
-                session.add(
-                    DiscoveryPackageGrant(
-                        **key, version=entry["package"]["version"], enabled=enabled
-                    )
-                )
-            else:
-                row.version = entry["package"]["version"]
-                row.enabled = enabled
-            continue
-        key = {
-            "household_id": child.household_id,
-            "child_id": child.id,
-            "exploration_id": entry["id"],
-        }
-        row = session.get(DiscoveryExplorationAccess, key)
-        if row is None:
-            session.add(DiscoveryExplorationAccess(**key, enabled=enabled))
+                row = DiscoveryPackageGrant(**scope, package_id=key)
+                session.add(row)
+            row.version = entry["package"]["version"]
         else:
-            row.enabled = enabled
+            row = originals.get(key)
+            if row is None:
+                row = DiscoveryExplorationAccess(**scope, exploration_id=key)
+                session.add(row)
+        row.enabled = enabled
     session.flush()

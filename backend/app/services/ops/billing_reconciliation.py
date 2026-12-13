@@ -9,7 +9,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import String, cast, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.billing import BillingEvent, HouseholdEntitlement
+from app.models.billing import BillingEvent, HouseholdEntitlement, PaymentSettings
 from app.models.enums import EntitlementStatus
 from app.models.identity import Household, User
 from app.models.platform import SupportCase
@@ -55,38 +55,24 @@ def search_households(
     query: str,
 ) -> list[dict[str, object]]:
     normalized = query.strip().lower()
-    households = session.scalars(
-        select(Household)
-        .outerjoin(User, User.id == Household.owner_user_id)
-        .where(
-            or_(
-                Household.name.ilike(f"%{normalized}%"),
-                User.email.ilike(f"%{normalized}%"),
-                cast(Household.id, String) == normalized,
-            )
-        )
+    rows = session.execute(
+        select(Household.id, Household.name, User.email, HouseholdEntitlement.status)
+        .select_from(Household)
+        .outerjoin(User, (User.id == Household.owner_user_id) & (User.household_id == Household.id))
+        .outerjoin(HouseholdEntitlement, HouseholdEntitlement.household_id == Household.id)
+        .where(or_(
+            Household.name.ilike(f"%{normalized}%"),
+            User.email.ilike(f"%{normalized}%"),
+            cast(Household.id, String) == normalized,
+        ))
         .order_by(Household.id)
         .limit(50)
-    ).all()
-    return [household_summary_dict(session, household) for household in households]
-
-
-def household_summary_dict(
-    session: Session,
-    household: Household,
-) -> dict[str, object]:
-    owner = (
-        session.scalar(select(User).where(User.id == household.owner_user_id))
-        if household.owner_user_id
-        else None
     )
-    entitlement = entitlement_for_household(session, household.id)
-    return {
-        "id": household.id,
-        "name": household.name,
-        "owner_email": redact_email(owner.email) if owner else "***",
-        "billing_status": entitlement.status.value,
-    }
+    return [
+        {"id": home_id, "name": name, "owner_email": redact_email(email) if email else "***",
+         "billing_status": billing.value if billing else "none"}
+        for home_id, name, email, billing in rows
+    ]
 
 
 def household_detail(
@@ -210,6 +196,9 @@ def grant_complimentary_entitlement(
             status_code=422,
             detail="Complimentary expiry must be finite and in the future.",
         )
+    payments = session.get(PaymentSettings, household_id)
+    if payments and (payments.locked_price or payments.checkout_id):
+        raise HTTPException(409, "Resolve the Stripe subscription or checkout before granting complimentary access.")
     event, entitlement, replay = apply_event(
         session,
         household_id=household_id,

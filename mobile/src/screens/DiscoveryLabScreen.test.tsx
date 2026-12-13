@@ -124,6 +124,27 @@ describe("native Discovery Lab", () => {
       }),
     );
   });
+  it("submits a child's own completion and explains an unmatched subject", async () => {
+    mocks();
+    jest.spyOn(apiClient, "getDiscoveryExploration").mockResolvedValue(item);
+    const finish = jest
+      .spyOn(apiClient, "completeDiscoveryExploration")
+      .mockResolvedValue({
+        state: "pending",
+        subject: "Physics",
+        date: "2026-12-13",
+      });
+    const child = {
+      user: { id: 3, household_id: 1, role: "CHILD" },
+    } as AuthSessionResponse;
+    const view = render(
+      <DiscoveryLabScreen session={child} modules={modules} />,
+    );
+    fireEvent.press(await view.findByText("Explore Gravity lab"));
+    fireEvent.press(await view.findByText("Finish exploration"));
+    expect(await view.findByText(/A parent can review/)).toBeTruthy();
+    expect(finish).toHaveBeenCalledWith("gravity", undefined);
+  });
   it("hides parent management from children and shows denied detail safely", async () => {
     mocks();
     jest

@@ -88,6 +88,9 @@ describe("Parent submission review page", () => {
     expect(
       await screen.findByText("No pending submissions right now."),
     ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "View Maya’s balance" }),
+    ).toHaveAttribute("href", "/parent/money?childId=1");
     expect(listSubmissionsSpy).toHaveBeenCalledTimes(2);
   });
 

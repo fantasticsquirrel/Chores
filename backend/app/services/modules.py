@@ -14,25 +14,22 @@ class ModuleService:
         for module in AVAILABLE_MODULES:
             if module.key in existing:
                 continue
-            session.add(Module(key=module.key, name=module.name, description=module.description, enabled=module.key != "family-tree"))
+            session.add(
+                Module(
+                    key=module.key,
+                    name=module.name,
+                    description=module.description,
+                    enabled=module.key != "family-tree",
+                )
+            )
         session.flush()
 
-    def list_effective_modules(self, session: Session, user: User) -> list[AppModule]:
-        self.ensure_catalog(session)
-        catalog = {module.key: module for module in AVAILABLE_MODULES}
-        allowed_keys = set(DEFAULT_ROLE_MODULES.get(user.role, ()))
-
-        enabled_catalog_keys = set(
-            session.scalars(select(Module.key).where(Module.enabled.is_(True))).all()
+    def _effective(
+        self, user, enabled_catalog_keys, household_overrides, user_overrides
+    ):
+        allowed_keys = (
+            set(DEFAULT_ROLE_MODULES.get(user.role, ())) & enabled_catalog_keys
         )
-        allowed_keys &= enabled_catalog_keys
-
-        household_overrides = {
-            row.module_key: row.enabled
-            for row in session.scalars(
-                select(HouseholdModuleAccess).where(HouseholdModuleAccess.household_id == user.household_id).execution_options(populate_existing=True)
-            ).all()
-        }
         household_enabled_keys = set(enabled_catalog_keys)
         for key, enabled in household_overrides.items():
             if enabled and key in enabled_catalog_keys:
@@ -41,10 +38,6 @@ class ModuleService:
                 allowed_keys.discard(key)
                 household_enabled_keys.discard(key)
 
-        user_overrides = {
-            row.module_key: row
-            for row in session.scalars(select(UserModuleAccess).where(UserModuleAccess.user_id == user.id).execution_options(populate_existing=True)).all()
-        }
         for key, override in user_overrides.items():
             if override.can_view and key in household_enabled_keys:
                 allowed_keys.add(key)
@@ -52,37 +45,101 @@ class ModuleService:
                 allowed_keys.discard(key)
 
         # Genealogy is deliberately opt-in, including missing-row and corrupt child grants.
-        if not household_overrides.get("family-tree", False) or user.role == UserRole.CHILD:
+        if (
+            not household_overrides.get("family-tree", False)
+            or user.role == UserRole.CHILD
+        ):
             allowed_keys.discard("family-tree")
         if not household_overrides.get("discovery-lab", False):
             allowed_keys.discard("discovery-lab")
-        return [module for module in AVAILABLE_MODULES if module.key in allowed_keys and module.key in catalog]
+        return [
+            (
+                module,
+                user_overrides[module.key].can_manage
+                if module.key in user_overrides
+                else True,
+            )
+            for module in AVAILABLE_MODULES
+            if module.key in allowed_keys
+        ]
 
-    def can_access_module(self, session: Session, user: User, module_key: str, *, manage: bool = False) -> bool:
-        if module_key not in module_keys(self.list_effective_modules(session, user)):
-            return False
-        if not manage:
-            return True
-        override = session.get(UserModuleAccess, {"user_id": user.id, "module_key": module_key}, populate_existing=True)
-        # Default role/household access remains fully usable. An explicit user override
-        # is the only place that can intentionally reduce a user to view-only.
-        return override is None or override.can_manage
-
-    def list_household_user_access(self, session: Session, household_id: int) -> list[tuple[User, list[AppModule]]]:
-        users = session.scalars(select(User).where(User.household_id == household_id).order_by(User.email)).all()
-        return [(user, self.list_effective_modules(session, user)) for user in users]
-
-    def list_household_access(self, session: Session, household_id: int) -> list[tuple[AppModule, bool]]:
+    def grants_for_users(self, session: Session, household_id: int, users: list[User]):
+        """Resolve view and manage together with a constant query count per household."""
         self.ensure_catalog(session)
-        globally_enabled = set(session.scalars(select(Module.key).where(Module.enabled.is_(True))).all())
+        enabled = set(
+            session.scalars(select(Module.key).where(Module.enabled.is_(True)))
+        )
+        household = dict(
+            session.execute(
+                select(
+                    HouseholdModuleAccess.module_key, HouseholdModuleAccess.enabled
+                ).where(HouseholdModuleAccess.household_id == household_id)
+            ).all()
+        )
+        grants = {user.id: {} for user in users if user.household_id == household_id}
+        for row in session.scalars(
+            select(UserModuleAccess)
+            .where(UserModuleAccess.user_id.in_(grants.keys()))
+            .execution_options(populate_existing=True)
+        ):
+            grants[row.user_id][row.module_key] = row
+        return [
+            (user, self._effective(user, enabled, household, grants[user.id]))
+            for user in users
+            if user.id in grants
+        ]
+
+    def user_grants(self, session: Session, user: User) -> list[tuple[AppModule, bool]]:
+        return self.grants_for_users(session, user.household_id, [user])[0][1]
+
+    def list_effective_modules(self, session: Session, user: User) -> list[AppModule]:
+        return [module for module, _ in self.user_grants(session, user)]
+
+    def can_access_module(
+        self, session: Session, user: User, module_key: str, *, manage: bool = False
+    ) -> bool:
+        return any(
+            module.key == module_key and (not manage or can_manage)
+            for module, can_manage in self.user_grants(session, user)
+        )
+
+    def household_grants(self, session: Session, household_id: int):
+        users = session.scalars(
+            select(User).where(User.household_id == household_id).order_by(User.email)
+        ).all()
+        return self.grants_for_users(session, household_id, users)
+
+    def list_household_user_access(
+        self, session: Session, household_id: int
+    ) -> list[tuple[User, list[AppModule]]]:
+        return [
+            (user, [module for module, _ in grants])
+            for user, grants in self.household_grants(session, household_id)
+        ]
+
+    def list_household_access(
+        self, session: Session, household_id: int
+    ) -> list[tuple[AppModule, bool]]:
+        self.ensure_catalog(session)
+        globally_enabled = set(
+            session.scalars(select(Module.key).where(Module.enabled.is_(True))).all()
+        )
         overrides = {
             row.module_key: row.enabled
             for row in session.scalars(
-                select(HouseholdModuleAccess).where(HouseholdModuleAccess.household_id == household_id)
+                select(HouseholdModuleAccess).where(
+                    HouseholdModuleAccess.household_id == household_id
+                )
             ).all()
         }
         return [
-            (module, module.key in globally_enabled and overrides.get(module.key, module.key not in {"family-tree", "discovery-lab"}))
+            (
+                module,
+                module.key in globally_enabled
+                and overrides.get(
+                    module.key, module.key not in {"family-tree", "discovery-lab"}
+                ),
+            )
             for module in AVAILABLE_MODULES
         ]
 
@@ -95,14 +152,20 @@ class ModuleService:
         enabled: bool,
     ) -> tuple[AppModule, bool]:
         self.ensure_catalog(session)
-        module = next((item for item in AVAILABLE_MODULES if item.key == module_key), None)
+        module = next(
+            (item for item in AVAILABLE_MODULES if item.key == module_key), None
+        )
         if module is None:
             raise ValueError("Unknown module key.")
         if module_key == MODULE_ADMIN and not enabled:
             raise ValueError("The admin module cannot be disabled for a household.")
-        globally_enabled = session.scalar(select(Module.enabled).where(Module.key == module_key))
+        globally_enabled = session.scalar(
+            select(Module.enabled).where(Module.key == module_key)
+        )
         if enabled and not globally_enabled:
-            raise ValueError("This module is disabled globally and cannot be enabled for a household.")
+            raise ValueError(
+                "This module is disabled globally and cannot be enabled for a household."
+            )
         access = session.get(
             HouseholdModuleAccess,
             {"household_id": household_id, "module_key": module_key},
@@ -119,15 +182,35 @@ class ModuleService:
         session.flush()
         return module, bool(globally_enabled and enabled)
 
-    def set_user_access(self, session: Session, target_user: User, module_key: str, can_view: bool, can_manage: bool = False) -> UserModuleAccess:
+    def set_user_access(
+        self,
+        session: Session,
+        target_user: User,
+        module_key: str,
+        can_view: bool,
+        can_manage: bool = False,
+    ) -> UserModuleAccess:
         self.ensure_catalog(session)
         if module_key not in {module.key for module in AVAILABLE_MODULES}:
             raise ValueError("Unknown module key.")
-        if module_key == MODULE_ADMIN and (not can_view or not can_manage) and self._is_last_admin_manager(session, target_user):
-            raise ValueError("Cannot remove admin module access from the last household admin.")
-        access = session.get(UserModuleAccess, {"user_id": target_user.id, "module_key": module_key})
+        if (
+            module_key == MODULE_ADMIN
+            and (not can_view or not can_manage)
+            and self._is_last_admin_manager(session, target_user)
+        ):
+            raise ValueError(
+                "Cannot remove admin module access from the last household admin."
+            )
+        access = session.get(
+            UserModuleAccess, {"user_id": target_user.id, "module_key": module_key}
+        )
         if access is None:
-            access = UserModuleAccess(user_id=target_user.id, module_key=module_key, can_view=can_view, can_manage=can_manage)
+            access = UserModuleAccess(
+                user_id=target_user.id,
+                module_key=module_key,
+                can_view=can_view,
+                can_manage=can_manage,
+            )
             session.add(access)
         else:
             access.can_view = can_view
@@ -143,7 +226,11 @@ class ModuleService:
                 User.active.is_(True),
             )
         ).all()
-        admin_managers = [user for user in admin_users if self.can_access_module(session, user, MODULE_ADMIN, manage=True)]
+        admin_managers = [
+            user
+            for user in admin_users
+            if self.can_access_module(session, user, MODULE_ADMIN, manage=True)
+        ]
         return len(admin_managers) == 1 and admin_managers[0].id == target_user.id
 
 

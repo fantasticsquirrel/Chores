@@ -34,7 +34,9 @@ export type UseChoreFinanceResult = {
   type: ChoreTransactionActionType;
 };
 
-export function useChoreFinance(): UseChoreFinanceResult {
+export function useChoreFinance(
+  initialChildId?: number,
+): UseChoreFinanceResult {
   const [balances, setBalances] = useState<ChildBalance[]>([]);
   const [selectedChildId, setSelectedChildId] = useState<number | null>(null);
   const [transactions, setTransactions] = useState<ChoreTransaction[]>([]);
@@ -49,6 +51,7 @@ export function useChoreFinance(): UseChoreFinanceResult {
   const [balancesError, setBalancesError] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const selected = useRef<number | null>(null);
+  const requestedChild = useRef(initialChildId);
   const saveLock = useRef(false);
   const alive = useRef(true);
   const balanceRequest = useRef(0);
@@ -62,9 +65,12 @@ export function useChoreFinance(): UseChoreFinanceResult {
       const rows = await apiClient.listChildBalances();
       if (!alive.current || request !== balanceRequest.current) return;
       setBalances(rows);
-      const id = rows.some((row) => row.child_id === selected.current)
-        ? selected.current
-        : (rows[0]?.child_id ?? null);
+      const preferred = selected.current ?? requestedChild.current;
+      requestedChild.current = undefined;
+      const id =
+        preferred && rows.some((row) => row.child_id === preferred)
+          ? preferred
+          : (rows[0]?.child_id ?? null);
       if (selected.current !== id) {
         selected.current = id;
         historyRequest.current += 1;

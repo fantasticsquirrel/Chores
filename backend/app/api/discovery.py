@@ -10,7 +10,9 @@ from app.services.discovery.packages import (
 import json
 from sqlalchemy.exc import IntegrityError
 
-from typing import Annotated
+from typing import Annotated, Literal
+from app.services.discovery import completion
+from app.services.modules import ModuleService
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from sqlalchemy import select
@@ -189,13 +191,12 @@ def update_access(
 ):
     child = scoped_child(session, user, child_id)
     ids = set(payload.exploration_ids) if payload.exploration_ids is not None else None
-    if ids is not None and not ids.issubset(
-        {entry["id"] for entry in household_catalog(session, user.household_id)}
-    ):
+    catalog = household_catalog(session, user.household_id)
+    if ids is not None and not ids.issubset({entry["id"] for entry in catalog}):
         raise HTTPException(status_code=422, detail="Unknown exploration ID.")
     selected = [
         entry
-        for entry in household_catalog(session, user.household_id)
+        for entry in catalog
         if (ids is None or entry["id"] in ids)
         and matches(
             entry,
@@ -343,3 +344,79 @@ def get_exploration_package(
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return json.loads(row.payload_json)
+
+
+class FinishRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    child_id: int | None = Field(default=None, gt=0)
+
+
+class ReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    action: Literal["create", "link", "dismiss"]
+    subject_id: int | None = Field(default=None, gt=0)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+    @model_validator(mode="after")
+    def check_choice(self):
+        if (self.action == "create") != bool(self.color) or (
+            self.action == "link"
+        ) != bool(self.subject_id):
+            raise ValueError("Supply a color for creation or a subject for linking.")
+        return self
+
+
+def _result(session, row):
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(
+            409, "Attendance changed. Please refresh and retry."
+        ) from None
+    return {"state": row.state, "subject": row.subject, "date": row.date}
+
+
+@router.post("/explorations/{exploration_id}/complete")
+def finish_exploration(
+    payload: FinishRequest,
+    exploration_id: str = Path(min_length=1, max_length=80),
+    user: User = Depends(_view),
+    session: Session = Depends(get_db_session),
+):
+    child_id = (
+        user.child_id
+        if payload.child_id is None and user.role == UserRole.CHILD
+        else payload.child_id
+    )
+    if child_id is None:
+        raise HTTPException(422, "Choose an active child.")
+    household = completion.lock_household(session, user.household_id)
+    if user.role != UserRole.CHILD and not ModuleService().can_access_module(
+        session, user, "discovery-lab", manage=True
+    ):
+        raise HTTPException(403, "Module management access denied.")
+    entry = get_exploration(exploration_id, child_id, user, session)
+    return _result(
+        session, completion.finish(session, user, child_id, entry, household)
+    )
+
+
+_teacher = require_module_manage("homeschool", UserRole.PARENT_ADMIN, UserRole.PARENT)
+
+
+@router.get("/attendance", dependencies=[Depends(_manage)])
+def pending_attendance(
+    user: User = Depends(_teacher), session: Session = Depends(get_db_session)
+):
+    return completion.pending(session, user.household_id)
+
+
+@router.post("/attendance/{completion_id}", dependencies=[Depends(_manage)])
+def review_attendance(
+    completion_id: int,
+    payload: ReviewRequest,
+    user: User = Depends(_teacher),
+    session: Session = Depends(get_db_session),
+):
+    return _result(session, completion.resolve(session, user, completion_id, payload))

@@ -59,7 +59,7 @@ from app.services.recipes.serialization import (
     category_dict,
     detail_dict,
     feedback_dict,
-    summary_dict,
+    summaries,
     tag_dict,
 )
 
@@ -160,7 +160,7 @@ def list_recipes(
         ingredient=ingredient,
         active_only=active_only,
     )
-    return [summary_dict(session, recipe) for recipe in recipes]
+    return summaries(session,list(recipes))
 
 
 @router.post("", response_model=RecipeDetailResponse, status_code=status.HTTP_201_CREATED)

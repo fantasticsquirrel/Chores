@@ -7,7 +7,7 @@ import {
   type SubmissionReview,
 } from "../api";
 import { formatApiError } from "../lib/errors";
-import { Badge, Button, Card, InlineNotice } from "../ui";
+import { Badge, Button, ButtonLink, Card, InlineNotice } from "../ui";
 
 type PageState = {
   submissions: SubmissionReview[];
@@ -25,6 +25,7 @@ export function ParentSubmissionReviewPage(): ReactElement {
   const refreshing = useRef(false);
   const requestId = useRef(0);
   const mounted = useRef(false);
+  const [credited,setCredited]=useState<SubmissionReview|null>(null);
   const [saved, setSaved] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submittingKey, setSubmittingKey] = useState<string | null>(null);
@@ -74,13 +75,15 @@ export function ParentSubmissionReviewPage(): ReactElement {
     if (actionLock.current || refreshing.current) return;
     actionLock.current = true;
     setSaved(false);
+    setCredited(null);
     setSubmittingKey(`approve-all-${submissionId}`);
     setActionError(null);
 
     try {
-      await apiClient.approveSubmission(submissionId);
+      const approved=await apiClient.approveSubmission(submissionId);
       if (!mounted.current) return;
       setSaved(true);
+      setCredited(approved);
       setState((previous) => ({ ...previous, submissions: previous.submissions.filter((row) => row.id !== submissionId) }));
       await loadSubmissions(true);
     } catch (error: unknown) {
@@ -99,6 +102,7 @@ export function ParentSubmissionReviewPage(): ReactElement {
     if (actionLock.current || refreshing.current) return;
     actionLock.current = true;
     setSaved(false);
+    setCredited(null);
     setSubmittingKey(`item-${itemId}`);
     setActionError(null);
 
@@ -106,6 +110,7 @@ export function ParentSubmissionReviewPage(): ReactElement {
       const updated = await apiClient.decideSubmissionItem(submissionId, itemId, payload);
       if (!mounted.current) return;
       setSaved(true);
+      if(payload.status==="APPROVED")setCredited(updated);
       setState((previous) => ({ ...previous, submissions: previous.submissions
         .map((row) => row.id === submissionId ? updated : row)
         .filter((row) => row.status === "PENDING") }));
@@ -243,6 +248,7 @@ export function ParentSubmissionReviewPage(): ReactElement {
         ) : null}
 
         {saved && state.error === null ? <InlineNotice variant="success">Decision saved.</InlineNotice> : null}
+        {credited && <ButtonLink variant="secondary" to={`/parent/money?childId=${credited.child_id}`}>View {credited.child_name}’s balance</ButtonLink>}
         {actionError !== null ? (
           <InlineNotice variant="error">
             Could not update submission decision: {actionError}

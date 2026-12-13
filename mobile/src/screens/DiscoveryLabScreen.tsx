@@ -132,6 +132,22 @@ function Lab({ parent, canManage }: { parent: boolean; canManage: boolean }) {
     });
     return () => handler.remove();
   }, [detail, manage]);
+  async function finish(id: string, child?: number) {
+    const ticket = epoch.current;
+    await run(async () => {
+      const result = await apiClient.completeDiscoveryExploration(id, child);
+      if (!alive.current || epoch.current !== ticket) return;
+      const message =
+        result.state === "pending"
+          ? "A parent can review the subject in Homeschool on the web."
+          : result.state === "recorded"
+            ? `Attendance recorded for ${result.subject}.`
+            : result.state === "preserved"
+              ? "Existing attendance was kept."
+              : "";
+      setNotice(`Exploration finished · ${result.date}. ${message}`);
+    });
+  }
   async function open(id: string) {
     if (lock.current) return;
     const ticket = ++epoch.current;
@@ -202,7 +218,7 @@ function Lab({ parent, canManage }: { parent: boolean; canManage: boolean }) {
           />
         </View>
       ) : null}
-      {notice ? (
+      {notice && !detail ? (
         <Text
           accessibilityLiveRegion="polite"
           style={{ color: colors.successText }}
@@ -219,6 +235,36 @@ function Lab({ parent, canManage }: { parent: boolean; canManage: boolean }) {
             onPress={() => setDetail(null)}
           />
           <ExplorationDetail detail={detail} />
+          {notice && (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{ color: colors.successText }}
+            >
+              {notice}
+            </Text>
+          )}
+          {!parent ? (
+            <ActionButton
+              label="Finish exploration"
+              disabled={busy || !!notice}
+              onPress={() => void finish(detail.id)}
+            />
+          ) : (
+            canManage && (
+              <SectionCard title="Completed by">
+                {children
+                  .filter((c) => c.active)
+                  .map((c) => (
+                    <ActionButton
+                      key={c.id}
+                      label={`Finish for ${c.name}`}
+                      disabled={busy}
+                      onPress={() => void finish(detail.id, c.id)}
+                    />
+                  ))}
+              </SectionCard>
+            )
+          )}
         </>
       ) : (
         <>

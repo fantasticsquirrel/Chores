@@ -9,6 +9,7 @@ import {
 import { apiClient, type Child } from "../api";
 import { useAuth } from "../auth/useAuth";
 import { isTodayCaughtUp } from "../features/dashboard/lib/todayQueue";
+import { DiscoveryReviewPanel } from "../features/homeschool/components/DiscoveryReviewPanel";
 import { FamilyTreeHomeShortcut } from "../features/family-tree/forms/FamilyTreeHomeShortcut";
 import { formatApiError } from "../lib/errors";
 import { hasWebDashboardCard } from "../modules/registry";
@@ -67,7 +68,7 @@ function localDate(): string {
 }
 
 export function ParentDashboardPage(): ReactElement {
-  const { user, moduleKeys } = useAuth();
+  const { user, moduleKeys, manageableModuleKeys } = useAuth();
   const choresEnabled =
     hasWebDashboardCard("chores") && moduleKeys.includes("chores");
   const householdId = user?.household_id ?? null;
@@ -157,6 +158,7 @@ export function ParentDashboardPage(): ReactElement {
 
   return (
     <section className="dashboard-grid" aria-label="Parent dashboard">
+      {manageableModuleKeys.includes("homeschool") && manageableModuleKeys.includes("discovery-lab") && <DiscoveryReviewPanel summary/>}
       {choresEnabled ? (
         <>
           <Card className="dashboard-panel">

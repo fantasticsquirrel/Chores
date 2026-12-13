@@ -5,6 +5,9 @@ import type {
 import type { RequestQuery } from "../client-core";
 import type {
   DiscoveryAccessUpdate,
+  DiscoveryCompletion,
+  DiscoveryReview,
+  DiscoveryReviewChoice,
   DiscoveryChild,
   DiscoveryChildAccess,
   DiscoveryExploration,
@@ -13,6 +16,27 @@ import type {
 import { FamilyCoreApiEndpoints } from "./core";
 
 export abstract class FamilyDiscoveryApiEndpoints extends FamilyCoreApiEndpoints {
+  async completeDiscoveryExploration(
+    id: string,
+    child_id?: number,
+  ): Promise<DiscoveryCompletion> {
+    return this.post<DiscoveryCompletion, { child_id?: number }>(
+      `/discovery/explorations/${encodeURIComponent(id)}/complete`,
+      { child_id },
+    );
+  }
+  async listDiscoveryAttendance(): Promise<DiscoveryReview> {
+    return this.get<DiscoveryReview>("/discovery/attendance");
+  }
+  async reviewDiscoveryAttendance(
+    id: number,
+    choice: DiscoveryReviewChoice,
+  ): Promise<DiscoveryCompletion> {
+    return this.post<DiscoveryCompletion, DiscoveryReviewChoice>(
+      `/discovery/attendance/${id}`,
+      choice,
+    );
+  }
   async listDiscoveryPackages(): Promise<DiscoveryPackageSummary[]> {
     return this.get<DiscoveryPackageSummary[]>("/discovery/packages");
   }

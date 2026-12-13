@@ -780,3 +780,15 @@
   .discovery-card-primary .discovery-card-copy { order: -1; padding: 1rem; }
   .discovery-card-art .discovery-artwork { max-height: 10rem; object-fit: cover; }
 }
+
+.discovery-finish {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 1rem;
+  margin-block: 1.25rem;
+}
+.discovery-finish .ui-field {
+  min-width: 0;
+  margin: 0;
+}

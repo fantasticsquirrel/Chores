@@ -31,6 +31,23 @@ describe("Chore finance page", () => {
     vi.restoreAllMocks();
   });
 
+  it("opens the approved child's ledger without fetching another child's history", async () => {
+    vi.mocked(apiClient.listChildBalances).mockResolvedValue([
+      { child_id: 11, child_name: "Riley", balance_cents: 500 },
+      { child_id: 12, child_name: "Robin", balance_cents: 1200 },
+    ]);
+    render(
+      <MemoryRouter initialEntries={["/parent/money?childId=12"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Robin’s history" }),
+    ).toBeVisible();
+    expect(apiClient.listChoreTransactions).toHaveBeenCalledWith(12);
+    expect(apiClient.listChoreTransactions).not.toHaveBeenCalledWith(11);
+  });
+
   it("records a bonus with the existing payload and saving state", async () => {
     let resolveCreate: (transaction: ChoreTransaction) => void = () =>
       undefined;

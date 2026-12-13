@@ -1,6 +1,7 @@
 import type { FormEvent, ReactElement } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
+import { DiscoveryReviewPanel } from "../features/homeschool/components/DiscoveryReviewPanel";
 import { AttendanceDialog } from "../features/homeschool/components/AttendanceDialog";
 import { isAttendanceDate, nextSubjectColor } from "../features/homeschool/lib/attendance";
 
@@ -312,6 +313,8 @@ export function HomeschoolPage(): ReactElement {
           </div>
         </div>
       </Card>
+
+      {canManage && manageableModuleKeys.includes("discovery-lab") && <DiscoveryReviewPanel subjects={state.subjects} refresh={refresh} />}
 
       <AttendanceCalendar
         canManage={canManage}

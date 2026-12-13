@@ -195,6 +195,13 @@ def test_owner_checkout_signed_events_and_switch(owner_env, monkeypatch):
         "discounted": False,
     }
     assert c.get(BASE + "/rates").json()["monthly"] == 1299
+    assert c.get(BASE + "/households?status=active").json()["total"] == 1
+    assert c.get(BASE + "/households?status=none").json()["total"] == 1
+    assert c.get(SWITCH).json()["locked_rate"]["cents"] == 999
+    assert c.get(BASE + "/billing").json()["statuses"] == {"active": 1, "none": 1}
+    s.billing_portal.configurations.retrieve.return_value.features.subscription_update.enabled = True
+    assert action("portal").status_code == 503
+    s.billing_portal.configurations.retrieve.return_value.features.subscription_update.enabled = False
     assert action("monthly").status_code == 409
     s.billing_portal.sessions.create.return_value.url = (
         "https://billing.stripe.com/session/test"

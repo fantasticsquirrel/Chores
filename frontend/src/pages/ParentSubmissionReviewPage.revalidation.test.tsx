@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { apiClient, type SubmissionReview } from "../api";
 import { ParentSubmissionReviewPage } from "./ParentSubmissionReviewPage";
 const row = (id: number): SubmissionReview => ({
@@ -37,7 +38,11 @@ it("keeps unrelated rows and removes a committed decision when refresh fails", a
   const save = vi
     .spyOn(apiClient, "approveSubmission")
     .mockResolvedValue({ ...row(1), status: "APPROVED", items: [] });
-  render(<ParentSubmissionReviewPage />);
+  render(
+    <MemoryRouter>
+      <ParentSubmissionReviewPage />
+    </MemoryRouter>,
+  );
   await screen.findByText("Child 1");
   fireEvent.click(screen.getAllByRole("button", { name: "Approve All" })[0]);
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
@@ -62,7 +67,11 @@ it.each(["all", "item"])(
       mode === "all"
         ? vi.spyOn(apiClient, "approveSubmission").mockReturnValue(write)
         : vi.spyOn(apiClient, "decideSubmissionItem").mockReturnValue(write);
-    const view = render(<ParentSubmissionReviewPage />);
+    const view = render(
+      <MemoryRouter>
+        <ParentSubmissionReviewPage />
+      </MemoryRouter>,
+    );
     await screen.findByText("Child 1");
     fireEvent.click(
       screen.getByRole("button", {

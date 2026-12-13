@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { FinanceActivityPanel } from "../features/finance/components/FinanceActivityPanel";
 import { useChoreFinance } from "../features/finance/hooks/useChoreFinance";
@@ -15,7 +16,10 @@ function money(cents: number): string {
 export function ChoreFinancePage(): ReactElement {
   const { user } = useAuth();
   const parent = user?.role !== "CHILD";
-  const finance = useChoreFinance();
+  const [params] = useSearchParams();
+  const finance = useChoreFinance(
+    parent ? Number(params.get("childId")) : undefined,
+  );
 
   const child = finance.balances.find(
     (row) => row.child_id === finance.selectedChildId,

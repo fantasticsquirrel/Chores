@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from collections import defaultdict
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.identity import Child, User
@@ -60,28 +61,6 @@ def recipe_base_dict(recipe: Recipe) -> dict[str, object]:
     }
 
 
-def recipe_categories(session: Session, recipe_id: int) -> list[RecipeCategory]:
-    return list(
-        session.scalars(
-            select(RecipeCategory)
-            .join(RecipeCategoryLink, RecipeCategoryLink.category_id == RecipeCategory.id)
-            .where(RecipeCategoryLink.recipe_id == recipe_id)
-            .order_by(RecipeCategory.name)
-        )
-    )
-
-
-def recipe_tags(session: Session, recipe_id: int) -> list[RecipeTag]:
-    return list(
-        session.scalars(
-            select(RecipeTag)
-            .join(RecipeTagLink, RecipeTagLink.tag_id == RecipeTag.id)
-            .where(RecipeTagLink.recipe_id == recipe_id)
-            .order_by(RecipeTag.name)
-        )
-    )
-
-
 def ingredient_dict(ingredient: RecipeIngredient) -> dict[str, object]:
     return {
         "id": ingredient.id,
@@ -101,7 +80,10 @@ def step_ingredient_ids(session: Session, step_id: int) -> list[int]:
     return list(
         session.scalars(
             select(RecipeIngredient.id)
-            .join(RecipeStepIngredientLink, RecipeStepIngredientLink.ingredient_id == RecipeIngredient.id)
+            .join(
+                RecipeStepIngredientLink,
+                RecipeStepIngredientLink.ingredient_id == RecipeIngredient.id,
+            )
             .where(RecipeStepIngredientLink.step_id == step_id)
             .order_by(RecipeIngredient.position)
         )
@@ -146,17 +128,6 @@ def feedback_dict(session: Session, feedback: RecipeFeedback) -> dict[str, objec
     }
 
 
-def feedback_summary(session: Session, recipe_id: int) -> dict[str, object]:
-    ratings = [
-        rating
-        for rating in session.scalars(select(RecipeFeedback.rating).where(RecipeFeedback.recipe_id == recipe_id, RecipeFeedback.rating.is_not(None))).all()
-        if rating is not None
-    ]
-    if not ratings:
-        return {"average_rating": None, "rating_count": 0}
-    return {"average_rating": round(sum(ratings) / len(ratings), 2), "rating_count": len(ratings)}
-
-
 def recipe_feedback(session: Session, recipe_id: int) -> list[RecipeFeedback]:
     return list(
         session.scalars(
@@ -167,47 +138,140 @@ def recipe_feedback(session: Session, recipe_id: int) -> list[RecipeFeedback]:
     )
 
 
+def summaries(session: Session, recipes: list[Recipe]) -> list[dict[str, object]]:
+    """Preserve filter order and bound SQLite parameters on large cookbooks."""
+    result = []
+    for start in range(0, len(recipes), 500):
+        batch = recipes[start : start + 500]
+        ids = [r.id for r in batch]
+        owners = dict(
+            session.execute(
+                select(User.id, User.email).where(
+                    User.id.in_({r.owner_user_id for r in batch})
+                )
+            ).all()
+        )
+        categories = defaultdict(list)
+        for rid, category in session.execute(
+            select(RecipeCategoryLink.recipe_id, RecipeCategory)
+            .join(RecipeCategory, RecipeCategory.id == RecipeCategoryLink.category_id)
+            .where(RecipeCategoryLink.recipe_id.in_(ids))
+            .order_by(RecipeCategory.name)
+        ):
+            categories[rid].append(category_dict(category))
+        tags = defaultdict(list)
+        for rid, tag in session.execute(
+            select(RecipeTagLink.recipe_id, RecipeTag)
+            .join(RecipeTag, RecipeTag.id == RecipeTagLink.tag_id)
+            .where(RecipeTagLink.recipe_id.in_(ids))
+            .order_by(RecipeTag.name)
+        ):
+            tags[rid].append(tag_dict(tag))
+        counts = dict(
+            session.execute(
+                select(RecipeIngredient.recipe_id, func.count())
+                .where(RecipeIngredient.recipe_id.in_(ids))
+                .group_by(RecipeIngredient.recipe_id)
+            ).all()
+        )
+        ratings = {
+            rid: (round(avg, 2), count)
+            for rid, avg, count in session.execute(
+                select(
+                    RecipeFeedback.recipe_id,
+                    func.avg(RecipeFeedback.rating),
+                    func.count(),
+                )
+                .where(
+                    RecipeFeedback.recipe_id.in_(ids),
+                    RecipeFeedback.rating.is_not(None),
+                )
+                .group_by(RecipeFeedback.recipe_id)
+            )
+        }
+        for recipe in batch:
+            average, count = ratings.get(recipe.id, (None, 0))
+            result.append(
+                {
+                    **recipe_base_dict(recipe),
+                    "creator_email": owners.get(
+                        recipe.owner_user_id, "Unknown family member"
+                    ),
+                    "categories": categories[recipe.id],
+                    "tags": tags[recipe.id],
+                    "ingredient_count": counts.get(recipe.id, 0),
+                    "feedback_summary": {
+                        "average_rating": average,
+                        "rating_count": count,
+                    },
+                }
+            )
+    return result
+
+
 def summary_dict(session: Session, recipe: Recipe) -> dict[str, object]:
-    data = recipe_base_dict(recipe)
-    creator = session.get(User, recipe.owner_user_id)
-    data["creator_email"] = creator.email if creator is not None else "Unknown family member"
-    data["categories"] = [category_dict(category) for category in recipe_categories(session, recipe.id)]
-    data["tags"] = [tag_dict(tag) for tag in recipe_tags(session, recipe.id)]
-    data["ingredient_count"] = session.scalar(select(RecipeIngredient.id).where(RecipeIngredient.recipe_id == recipe.id).limit(1)) is not None and len(
-        session.scalars(select(RecipeIngredient.id).where(RecipeIngredient.recipe_id == recipe.id)).all()
-    ) or 0
-    data["feedback_summary"] = feedback_summary(session, recipe.id)
-    return data
+    return summaries(session, [recipe])[0]
 
 
 def detail_dict(session: Session, recipe: Recipe) -> dict[str, object]:
     data = summary_dict(session, recipe)
     data["ingredients"] = [
         ingredient_dict(ingredient)
-        for ingredient in session.scalars(select(RecipeIngredient).where(RecipeIngredient.recipe_id == recipe.id).order_by(RecipeIngredient.position)).all()
+        for ingredient in session.scalars(
+            select(RecipeIngredient)
+            .where(RecipeIngredient.recipe_id == recipe.id)
+            .order_by(RecipeIngredient.position)
+        ).all()
     ]
     data["steps"] = [
         step_dict(session, step)
-        for step in session.scalars(select(RecipeStep).where(RecipeStep.recipe_id == recipe.id).order_by(RecipeStep.position)).all()
+        for step in session.scalars(
+            select(RecipeStep)
+            .where(RecipeStep.recipe_id == recipe.id)
+            .order_by(RecipeStep.position)
+        ).all()
     ]
-    components = session.scalars(select(RecipeComponent).where(RecipeComponent.parent_recipe_id == recipe.id).order_by(RecipeComponent.label)).all()
+    components = session.execute(
+        select(RecipeComponent, Recipe)
+        .join(Recipe, Recipe.id == RecipeComponent.component_recipe_id)
+        .where(
+            RecipeComponent.parent_recipe_id == recipe.id,
+            Recipe.household_id == recipe.household_id,
+        )
+        .order_by(RecipeComponent.label)
+    ).all()
     data["components"] = [
         {
-            "component_recipe_id": component.component_recipe_id,
-            "label": component.label,
-            "quantity": component.quantity,
-            "unit": component.unit,
-            "component_recipe": summary_dict(session, session.get(Recipe, component.component_recipe_id)),
+            "component_recipe_id": link.component_recipe_id,
+            "label": link.label,
+            "quantity": link.quantity,
+            "unit": link.unit,
+            "component_recipe": component,
         }
-        for component in components
-        if session.get(Recipe, component.component_recipe_id) is not None
+        for (link, _), component in zip(
+            components, summaries(session, [r for _, r in components]), strict=True
+        )
     ]
     variants = session.scalars(
         select(Recipe)
-        .where(Recipe.household_id == recipe.household_id, Recipe.parent_recipe_id == recipe.id)
+        .where(
+            Recipe.household_id == recipe.household_id,
+            Recipe.parent_recipe_id == recipe.id,
+        )
         .order_by(Recipe.title)
     ).all()
-    data["variants"] = [summary_dict(session, variant) for variant in variants]
-    data["core_recipe"] = summary_dict(session, session.get(Recipe, recipe.parent_recipe_id)) if recipe.parent_recipe_id is not None and session.get(Recipe, recipe.parent_recipe_id) is not None else None
-    data["feedback"] = [feedback_dict(session, row) for row in recipe_feedback(session, recipe.id)]
+    data["variants"] = summaries(session, list(variants))
+    core = (
+        session.get(Recipe, recipe.parent_recipe_id)
+        if recipe.parent_recipe_id is not None
+        else None
+    )
+    data["core_recipe"] = (
+        summary_dict(session, core)
+        if core and core.household_id == recipe.household_id
+        else None
+    )
+    data["feedback"] = [
+        feedback_dict(session, row) for row in recipe_feedback(session, recipe.id)
+    ]
     return data

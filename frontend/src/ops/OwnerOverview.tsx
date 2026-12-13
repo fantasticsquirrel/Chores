@@ -10,10 +10,7 @@ export function OwnerOverview() {
   const read = useOpsRead(useCallback(() => opsApi.getOwnerOverview(), []));
   return (
     <section className="ops-stack">
-      <div>
-        <h2>Owner overview</h2>
-        <p>Application-wide operations. Household content remains private.</p>
-      </div>
+      <h2>Owner overview</h2>
       {read.pending ? (
         <p role="status">Loading overview…</p>
       ) : read.error ? (
@@ -33,7 +30,10 @@ export function OwnerOverview() {
             <dd>
               {read.data.active_account_count} of {read.data.account_count}
             </dd>
-            <p>Account and role summaries are available per household.</p>
+            <p>
+              {read.data.account_count - read.data.active_account_count}{" "}
+              inactive accounts
+            </p>
           </Card>
           <Card as="div">
             <dt>Enabled modules</dt>
@@ -46,18 +46,10 @@ export function OwnerOverview() {
       ) : null}
       <PaymentGraphs />
       <MasterRates />
-      <Card as="section">
-        <h3>Operations boundaries</h3>
-        <p>
-          Global switches affect every household. Household switches retain each
-          household’s opt-in when global access is disabled. Every change
-          requires a reason, current password and MFA.
-        </p>
-        <p>
-          Household Admin is a separate account realm; operator credentials do
-          not provide household navigation or private family content.
-        </p>
-      </Card>
+      <small>
+        Global changes affect all households. Changes require a reason, password
+        and MFA. Household content remains private.
+      </small>
     </section>
   );
 }

@@ -5,7 +5,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_current_user, get_db_session, require_module_access, require_module_manage
+from app.api.dependencies import (
+    get_current_user,
+    get_db_session,
+    require_module_access,
+    require_module_manage,
+)
 from app.models import User
 from app.models.enums import UserRole
 from app.modules import MODULE_ADMIN
@@ -24,16 +29,20 @@ from app.services.modules import ModuleService
 
 router = APIRouter(prefix="/modules", tags=["modules"])
 _service = ModuleService()
-_require_admin_module_access = require_module_access(MODULE_ADMIN, UserRole.PARENT_ADMIN)
-_require_admin_module_manage = require_module_manage(MODULE_ADMIN, UserRole.PARENT_ADMIN)
+_require_admin_module_access = require_module_access(
+    MODULE_ADMIN, UserRole.PARENT_ADMIN
+)
+_require_admin_module_manage = require_module_manage(
+    MODULE_ADMIN, UserRole.PARENT_ADMIN
+)
 
 
-def _module_response(module, session: Session, user: User) -> ModuleResponse:
+def _module_response(module, can_manage: bool) -> ModuleResponse:
     return ModuleResponse(
         key=module.key,
         name=module.name,
         description=module.description,
-        can_manage=_service.can_access_module(session, user, module.key, manage=True),
+        can_manage=can_manage,
     )
 
 
@@ -43,11 +52,16 @@ def get_my_modules(
     session: Session = Depends(get_db_session),
 ) -> MyModulesResponse:
     return MyModulesResponse(
-        modules=[_module_response(module, session, current_user) for module in _service.list_effective_modules(session, current_user)]
+        modules=[
+            _module_response(module, can_manage)
+            for module, can_manage in _service.user_grants(session, current_user)
+        ]
     )
 
 
-def _household_module_response(module, *, enabled: bool) -> HouseholdModuleAccessResponse:
+def _household_module_response(
+    module, *, enabled: bool
+) -> HouseholdModuleAccessResponse:
     return HouseholdModuleAccessResponse(
         key=module.key,
         name=module.name,
@@ -65,7 +79,9 @@ def list_household_modules(
 ) -> list[HouseholdModuleAccessResponse]:
     return [
         _household_module_response(module, enabled=enabled)
-        for module, enabled in _service.list_household_access(session, current_user.household_id)
+        for module, enabled in _service.list_household_access(
+            session, current_user.household_id
+        )
     ]
 
 
@@ -79,7 +95,9 @@ def set_household_module_access(
 ) -> HouseholdModuleAccessResponse:
     previous = dict(
         (module.key, enabled)
-        for module, enabled in _service.list_household_access(session, current_user.household_id)
+        for module, enabled in _service.list_household_access(
+            session, current_user.household_id
+        )
     ).get(module_key, False)
     try:
         module, enabled = _service.set_household_access(
@@ -89,7 +107,9 @@ def set_household_module_access(
             enabled=payload.enabled,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     audit(
         session,
         "module.household_access_changed",
@@ -110,7 +130,7 @@ def list_household_user_module_access(
     current_user: User = Depends(_require_admin_module_access),
     session: Session = Depends(get_db_session),
 ) -> list[UserModuleAccessResponse]:
-    rows = _service.list_household_user_access(session, current_user.household_id)
+    rows = _service.household_grants(session, current_user.household_id)
     return [
         UserModuleAccessResponse(
             id=user.id,
@@ -118,13 +138,19 @@ def list_household_user_module_access(
             email=user.email,
             role=user.role,
             child_id=user.child_id,
-            modules=[_module_response(module, session, user) for module in modules],
+            modules=[
+                _module_response(module, can_manage) for module, can_manage in modules
+            ],
         )
         for user, modules in rows
     ]
 
 
-@router.post("/users", response_model=UserModuleAccessResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/users",
+    response_model=UserModuleAccessResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 def create_parent_user(
     payload: CreateParentUserRequest,
     request: Request,
@@ -134,7 +160,9 @@ def create_parent_user(
     normalized_email = payload.email.strip().lower()
     email_taken = session.scalar(select(User).where(User.email == normalized_email))
     if email_taken is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already in use.")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Email is already in use."
+        )
 
     user = User(
         household_id=current_user.household_id,
@@ -145,23 +173,34 @@ def create_parent_user(
     )
     session.add(user)
     session.flush()
-    audit(session, "account.parent_created", request=request, actor=current_user, target=user)
+    audit(
+        session,
+        "account.parent_created",
+        request=request,
+        actor=current_user,
+        target=user,
+    )
 
     try:
         session.commit()
     except IntegrityError as exc:
         session.rollback()
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Could not create parent account.") from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not create parent account.",
+        ) from exc
 
     session.refresh(user)
-    modules = _service.list_effective_modules(session, user)
+    modules = _service.user_grants(session, user)
     return UserModuleAccessResponse(
         id=user.id,
         household_id=user.household_id,
         email=user.email,
         role=user.role,
         child_id=user.child_id,
-        modules=[_module_response(module, session, user) for module in modules],
+        modules=[
+            _module_response(module, can_manage) for module, can_manage in modules
+        ],
     )
 
 
@@ -175,7 +214,9 @@ def set_user_module_access(
 ) -> UserModuleAccessResponse:
     target_user = session.get(User, user_id)
     if target_user is None or target_user.household_id != current_user.household_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found."
+        )
 
     try:
         _service.set_user_access(
@@ -186,7 +227,9 @@ def set_user_module_access(
             can_manage=payload.can_manage,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
 
     audit(
         session,
@@ -194,15 +237,21 @@ def set_user_module_access(
         request=request,
         actor=current_user,
         target=target_user,
-        details={"module_key": payload.module_key, "can_view": payload.can_view, "can_manage": payload.can_manage},
+        details={
+            "module_key": payload.module_key,
+            "can_view": payload.can_view,
+            "can_manage": payload.can_manage,
+        },
     )
     session.commit()
-    modules = _service.list_effective_modules(session, target_user)
+    modules = _service.user_grants(session, target_user)
     return UserModuleAccessResponse(
         id=target_user.id,
         household_id=target_user.household_id,
         email=target_user.email,
         role=target_user.role,
         child_id=target_user.child_id,
-        modules=[_module_response(module, session, target_user) for module in modules],
+        modules=[
+            _module_response(module, can_manage) for module, can_manage in modules
+        ],
     )

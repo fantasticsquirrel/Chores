@@ -332,3 +332,63 @@
   flex: 1 1 11rem;
   min-width: 0;
 }
+
+.ops-root .ops-stack > :is(p, h2, h3),
+.ops-root .ops-metrics p {
+  margin-block: 0;
+}
+.ops-root .ops-stack.glass-card {
+  gap: 0.8rem;
+}
+.ops-root .ops-graphs {
+  align-items: stretch;
+}
+.ops-root .ops-graphs p {
+  color: var(--text-muted);
+  font-size: 0.925rem;
+}
+.ops-root :is(.ops-metrics, .ops-graphs) a {
+  color: var(--text-main);
+  text-decoration-color: var(--accent-cyan);
+  text-decoration-thickness: 0.12em;
+  text-underline-offset: 0.2em;
+}
+.ops-root :is(.ops-metrics, .ops-graphs) a:hover {
+  text-decoration-color: currentColor;
+}
+.ops-root .ops-metrics p {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+.ops-root .ops-search {
+  display: grid;
+}
+.ops-root .ops-result-list {
+  display: grid;
+  gap: 0.65rem;
+}
+.ops-root .ops-result {
+  display: grid;
+  grid-template-columns: 1fr 1fr minmax(7rem, auto);
+  padding: 1rem;
+  gap: 1rem;
+  border-radius: var(--radius-button);
+  color: var(--text-main);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.ops-root .ops-result:hover {
+  outline: 2px solid var(--accent-cyan);
+}
+.ops-root .ops-result > span:last-child {
+  font-weight: 650;
+  text-transform: capitalize;
+}
+@media (max-width: 700px) {
+  .ops-root .ops-result {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.45rem;
+  }
+}

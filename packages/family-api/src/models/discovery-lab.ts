@@ -42,3 +42,24 @@ export type DiscoveryAccessUpdate = {
   grade_band?: string;
   tag?: string;
 };
+
+export type DiscoveryCompletion = {
+  date: string;
+  subject: string;
+  state: "finished" | "pending" | "recorded" | "preserved" | "dismissed";
+};
+export type DiscoveryReview = {
+  total: number;
+  items: {
+    id: number;
+    child_id: number;
+    child_name: string;
+    title: string;
+    subject: string;
+    date: string;
+  }[];
+};
+export type DiscoveryReviewChoice =
+  | { action: "create"; color: string }
+  | { action: "link"; subject_id: number }
+  | { action: "dismiss" };
