@@ -98,5 +98,5 @@ STATUS: READY FOR PR REVIEW — `family-manager` keeps `/chore/` and `/chore-api
 ## Household capacity and runtime dependencies (2026-12-13)
 
 - [x] Queue database sessions before synchronous workers can exhaust the connection pool. Verify overload and recovery.
-- [ ] Batch eligibility reads for the household while preserving schedules, rotation and submission rules.
+- [x] Batch eligibility reads for the household while preserving schedules, rotation and submission rules.
 - [ ] Update audited web and mobile dependencies and verify installed artifacts, CI gates and comparable load tests.

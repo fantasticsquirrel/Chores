@@ -25,19 +25,32 @@ def is_child_rotation_assignee(session: Session, chore: Chore, child_id: int, oc
             .order_by(ChoreRotationMember.position.asc())
         ).all()
     )
-    if not members:
-        return False
+    state = None
+    if chore.schedule_mode not in (ScheduleMode.EVERY, ScheduleMode.ONCE):
+        state = session.get(ChoreRotationState, chore.id)
+    return (
+        rotation_assignee(
+            chore, occurrence_date, [m.child_id for m in members], state.current_position if state else 0
+        )
+        == child_id
+    )
+
+
+def rotation_assignee(
+    chore: Chore, occurrence_date: date, member_ids: list[int], current_position: int
+) -> int | None:
+    if not member_ids:
+        return None
 
     step_days = max(1, (chore.schedule_interval or 1) * _schedule_unit_days(chore.schedule_unit))
     if chore.schedule_mode == ScheduleMode.EVERY:
-        index = ((occurrence_date - chore.start_date).days // step_days) % len(members)
+        index = ((occurrence_date - chore.start_date).days // step_days) % len(member_ids)
     elif chore.schedule_mode == ScheduleMode.ONCE:
         index = 0
     else:
-        state = session.get(ChoreRotationState, chore.id)
-        index = (state.current_position if state is not None else 0) % len(members)
+        index = current_position % len(member_ids)
 
-    return members[index].child_id == child_id
+    return member_ids[index]
 
 
 def advance_rotation_state_if_needed(session: Session, chore: Chore, occurrence_date: date) -> None:
@@ -66,4 +79,4 @@ def advance_rotation_state_if_needed(session: Session, chore: Chore, occurrence_
     state.last_occurrence_date = occurrence_date
 
 
-__all__ = ["advance_rotation_state_if_needed", "is_child_rotation_assignee"]
+__all__ = ["advance_rotation_state_if_needed", "is_child_rotation_assignee", "rotation_assignee"]

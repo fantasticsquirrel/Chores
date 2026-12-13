@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import date, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, exists, or_, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -16,7 +16,6 @@ from app.models import (
     CompletionRecord,
     Submission,
     SubmissionItem,
-    Transaction,
     User,
 )
 from app.models.enums import (
@@ -24,18 +23,12 @@ from app.models.enums import (
     CompletionMode,
     CompletionStatus,
     ScheduleMode,
-    ScheduleUnit,
     SubmissionStatus,
-    TransactionType,
     UserRole,
 )
-from app.schemas.workflow import (
-    EligibleChoreResponse,
-    SubmissionReviewItemResponse,
-    SubmissionReviewResponse,
-)
-from app.services.chores.rotation import is_child_rotation_assignee
-from app.services.chores.scheduling import scheduled_occurrence_for_target
+from app.schemas.workflow import EligibleChoreResponse
+from app.services.chores.rotation import rotation_assignee
+from app.services.chores.scheduling import occurrence_for_date
 
 
 def resolve_active_child(session: Session, user: User, child_id: int | None) -> Child:
@@ -53,47 +46,70 @@ def resolve_active_child(session: Session, user: User, child_id: int | None) -> 
         return child
 
     child = session.scalars(
-        select(Child).where(Child.household_id == user.household_id, Child.active.is_(True)).order_by(Child.id.asc())
+        select(Child)
+        .where(Child.household_id == user.household_id, Child.active.is_(True))
+        .order_by(Child.id.asc())
     ).first()
     if child is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active child not found.")
     return child
 
 
-def eligible_chores_for_child(session: Session, child: Child, target_date: date) -> list[EligibleChoreResponse]:
-    chores = list(
-        session.scalars(
-            select(Chore)
-            .where(
-                Chore.household_id == child.household_id,
-                Chore.owner_user_id.is_(None),
-                Chore.archived_at.is_(None),
-                Chore.start_date <= target_date,
-                or_(Chore.expires_at.is_(None), Chore.expires_at >= target_date),
-            )
-            .order_by(Chore.id.asc())
-        ).all()
+def eligible_chores_for_child(
+    session: Session, child: Child, target_date: date
+) -> list[EligibleChoreResponse]:
+    # For ordinary schedules an occurrence always falls on the requested day.
+    # A cooldown completed that day cannot be due again until a later day.
+    restricted = exists().where(ChoreAllowedChild.chore_id == Chore.id)
+    allowed = exists().where(ChoreAllowedChild.chore_id == Chore.id, ChoreAllowedChild.child_id == child.id)
+    completed = exists().where(
+        CompletionRecord.chore_id == Chore.id,
+        CompletionRecord.household_id == child.household_id,
+        CompletionRecord.date == target_date,
+        CompletionRecord.status == CompletionStatus.APPROVED,
+        or_(Chore.completion_mode == CompletionMode.SHARED, CompletionRecord.child_id == child.id),
+    )
+    chores = session.scalars(
+        select(Chore)
+        .where(
+            Chore.household_id == child.household_id,
+            Chore.owner_user_id.is_(None),
+            Chore.archived_at.is_(None),
+            Chore.start_date <= target_date,
+            or_(Chore.expires_at.is_(None), Chore.expires_at >= target_date),
+            ~restricted | allowed,
+            ~completed,
+        )
+        .order_by(Chore.id)
+    ).all()
+    if not chores:
+        return []
+
+    latest = (
+        _latest_completions(session, child)
+        if any(c.schedule_mode == ScheduleMode.AFTER_COMPLETION for c in chores)
+        else {}
+    )
+    pending = _pending_dates(session, child, target_date)
+    rotations = (
+        _rotations(session, child.household_id)
+        if any(c.assignment_mode == AssignmentMode.ROTATING for c in chores)
+        else {}
     )
 
     results: list[EligibleChoreResponse] = []
-
     for chore in chores:
-        if not _is_child_allowed_for_chore(session, chore.id, child.id):
-            continue
-
-        occurrence_date = scheduled_occurrence_for_target(session, chore, child, target_date)
+        last = latest.get(chore.id)
+        occurrence_date = occurrence_for_date(chore, target_date, last)
         if occurrence_date is None:
             continue
+        if chore.assignment_mode == AssignmentMode.ROTATING:
+            members, position = rotations.get(chore.id, ([], 0))
+            if rotation_assignee(chore, occurrence_date, members, position) != child.id:
+                continue
 
-        if chore.assignment_mode == AssignmentMode.ROTATING and not is_child_rotation_assignee(
-            session, chore, child.id, occurrence_date
-        ):
-            continue
-
-        if has_approved_completion_for_occurrence(session, chore, child, occurrence_date):
-            continue
-
-        if _has_pending_submission_for_occurrence(session, chore, child, occurrence_date):
+        # A submission made on a later date may still refer to this cooldown.
+        if any(occurrence_for_date(chore, day, last) == occurrence_date for day in pending.get(chore.id, ())):
             continue
 
         expires_on: date | None = None
@@ -115,69 +131,72 @@ def eligible_chores_for_child(session: Session, child: Child, target_date: date)
     return results
 
 
-def _is_child_allowed_for_chore(session: Session, chore_id: int, child_id: int) -> bool:
-    any_rows = session.scalar(select(exists().where(ChoreAllowedChild.chore_id == chore_id)))
-    if not any_rows:
-        return True
-    return bool(
-        session.scalar(
-            select(exists().where(and_(ChoreAllowedChild.chore_id == chore_id, ChoreAllowedChild.child_id == child_id)))
-        )
-    )
-def has_approved_completion_for_occurrence(session: Session, chore: Chore, child: Child, occurrence_date: date) -> bool:
-    query = select(exists().where(
-        and_(
-            CompletionRecord.chore_id == chore.id,
-            CompletionRecord.date == occurrence_date,
-            CompletionRecord.status == CompletionStatus.APPROVED,
-        )
-    ))
-    if chore.completion_mode == CompletionMode.PER_CHILD:
-        query = select(exists().where(
-            and_(
-                CompletionRecord.chore_id == chore.id,
-                CompletionRecord.date == occurrence_date,
-                CompletionRecord.status == CompletionStatus.APPROVED,
-                CompletionRecord.child_id == child.id,
-            )
-        ))
-    else:
-        query = select(exists().where(
-            and_(
-                CompletionRecord.chore_id == chore.id,
-                CompletionRecord.date == occurrence_date,
-                CompletionRecord.status == CompletionStatus.APPROVED,
-                CompletionRecord.household_id == child.household_id,
-            )
-        ))
-    return bool(session.scalar(query))
-
-
-def _has_pending_submission_for_occurrence(session: Session, chore: Chore, child: Child, occurrence_date: date) -> bool:
-    query = (
-        select(Submission)
-        .join(SubmissionItem, SubmissionItem.submission_id == Submission.id)
+def _latest_completions(session: Session, child: Child) -> dict[int, date]:
+    rows = session.execute(
+        select(CompletionRecord.chore_id, func.max(CompletionRecord.date))
+        .join(Chore, Chore.id == CompletionRecord.chore_id)
         .where(
+            Chore.household_id == child.household_id,
+            Chore.schedule_mode == ScheduleMode.AFTER_COMPLETION,
+            CompletionRecord.household_id == child.household_id,
+            CompletionRecord.status == CompletionStatus.APPROVED,
+            or_(Chore.completion_mode == CompletionMode.SHARED, CompletionRecord.child_id == child.id),
+        )
+        .group_by(CompletionRecord.chore_id)
+    )
+    return {chore_id: day for chore_id, day in rows}
+
+
+def _pending_dates(session: Session, child: Child, target_date: date) -> dict[int, list[date]]:
+    rows = session.execute(
+        select(SubmissionItem.chore_id, Submission.for_date)
+        .join(Submission, Submission.id == SubmissionItem.submission_id)
+        .join(Chore, Chore.id == SubmissionItem.chore_id)
+        .where(
+            Chore.household_id == child.household_id,
             Submission.household_id == child.household_id,
             Submission.status == SubmissionStatus.PENDING,
-            SubmissionItem.chore_id == chore.id,
             SubmissionItem.status == SubmissionStatus.PENDING,
+            or_(Chore.completion_mode == CompletionMode.SHARED, Submission.child_id == child.id),
+            or_(Chore.schedule_mode == ScheduleMode.AFTER_COMPLETION, Submission.for_date == target_date),
         )
     )
+    dates = defaultdict(list)
+    for chore_id, day in rows:
+        dates[chore_id].append(day)
+    return dates
+
+
+def _rotations(session: Session, household_id: int) -> dict[int, tuple[list[int], int]]:
+    rows = session.execute(
+        select(
+            ChoreRotationMember.chore_id, ChoreRotationMember.child_id, ChoreRotationState.current_position
+        )
+        .join(Chore, Chore.id == ChoreRotationMember.chore_id)
+        .outerjoin(ChoreRotationState, ChoreRotationState.chore_id == Chore.id)
+        .where(Chore.household_id == household_id, Chore.assignment_mode == AssignmentMode.ROTATING)
+        .order_by(ChoreRotationMember.chore_id, ChoreRotationMember.position)
+    )
+    rotations: dict[int, tuple[list[int], int]] = {}
+    for chore_id, member_id, position in rows:
+        members, _ = rotations.setdefault(chore_id, ([], position or 0))
+        members.append(member_id)
+    return rotations
+
+
+def has_approved_completion_for_occurrence(
+    session: Session, chore: Chore, child: Child, occurrence_date: date
+) -> bool:
+    # Approval needs a fresh read, independent of any earlier list request.
+    query = exists().where(
+        CompletionRecord.household_id == child.household_id,
+        CompletionRecord.chore_id == chore.id,
+        CompletionRecord.date == occurrence_date,
+        CompletionRecord.status == CompletionStatus.APPROVED,
+    )
     if chore.completion_mode == CompletionMode.PER_CHILD:
-        query = query.where(Submission.child_id == child.id)
-
-    pending_submissions = list(session.scalars(query).all())
-    for submission in pending_submissions:
-        pending_child = child if submission.child_id == child.id else session.get(Child, submission.child_id)
-        if pending_child is None:
-            continue
-        pending_occurrence = scheduled_occurrence_for_target(session, chore, pending_child, submission.for_date)
-        if pending_occurrence == occurrence_date:
-            return True
-
-    return False
-
+        query = query.where(CompletionRecord.child_id == child.id)
+    return bool(session.scalar(select(query)))
 
 
 __all__ = ["eligible_chores_for_child", "has_approved_completion_for_occurrence", "resolve_active_child"]
