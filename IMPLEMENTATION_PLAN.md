@@ -99,4 +99,4 @@ STATUS: READY FOR PR REVIEW — `family-manager` keeps `/chore/` and `/chore-api
 
 - [x] Queue database sessions before synchronous workers can exhaust the connection pool. Verify overload and recovery.
 - [x] Batch eligibility reads for the household while preserving schedules, rotation and submission rules.
-- [ ] Update audited web and mobile dependencies and verify installed artifacts, CI gates and comparable load tests.
+- [x] Update audited web and mobile dependencies and verify installed artifacts, CI gates and comparable load tests.

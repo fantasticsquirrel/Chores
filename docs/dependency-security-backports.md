@@ -16,9 +16,9 @@ gate.
 
 | Package | Version | Scoped consumers |
 | --- | ---: | --- |
-| `node-forge` | 1.4.2 | Expo CLI and Expo code-signing certificates |
-| `glob` | 14.0.2 | Expo CLI, config, config plugins, fingerprint, Metro config, and `test-exclude` |
-| `minimatch` | 11.0.1 | Expo fingerprint, `glob@14.0.2`, and `test-exclude` |
+| `node-forge` | 1.4.4 | Expo CLI and Expo code-signing certificates |
+| `glob` | 14.0.9 | Expo CLI, config, config plugins, fingerprint, Metro config, Jest 29 (config, reporters and runtime), and `test-exclude` |
+| `minimatch` | 11.0.13 | Expo fingerprint, `glob@14.0.9`, and `test-exclude` |
 | `zod` | 4.6.7 | Expo CLI |
 | `test-exclude` | 8.0.0 | Babel Istanbul |
 
@@ -32,7 +32,7 @@ symlinks, and unreviewed changes to the consumer topology. The only admitted
 dependency symlinks are exact root `node_modules` links for packages declared
 by the root workspace manifest; both scanners traverse each canonical target
 and deduplicate it by real path. The reviewed graph includes the exact
-`glob@14.0.2` to `minimatch@11.0.1` edge and rejects drift in that nested copy
+`glob@14.0.9` to `minimatch@11.0.13` edge and rejects drift in that nested copy
 even when the other admitted minimatch copies remain unchanged.
 
 `scripts/security-upstream-consumers.test.mjs` exercises APIs actually used by
@@ -46,10 +46,15 @@ against the Node and browser bundles and covers invalid GCM tags, large first
 OID arcs, and the negative-modulus inverse hang. The minimatch malicious
 pattern runs in a bounded child process.
 
+Jest 29 uses both named and default imports of glob's synchronous API.
+The mobile Jest configuration supplies the missing default export to the test
+process. The consumer tests exercise its sibling-file hint and the two import
+styles with real files. The app bundles do not load this configuration.
+
 The former complete `node-forge@1.4.0` vendored package is intentionally
-removed. Its replacement was accepted only after the exact `1.4.2` artifact
-passed the old exploit regression, the additional malformed-input regressions,
-and Expo's real certificate consumer.
+removed. The current `1.4.4` artifact must pass the old exploit regression,
+the additional malformed-input regressions, and Expo's real certificate
+consumer tests.
 
 ## Source-verified backports
 
@@ -103,7 +108,7 @@ vendored full package or overlay, including files under globally ignored
 wrong versions, nested/workspace copies with different bytes, and affected
 package symlinks. Isolated fixtures also reject symlinked package ancestors,
 prove canonical workspace targets are scanned by both controls, and tamper
-only the minimatch copy nested under `glob@14.0.2`.
+only the minimatch copy nested under `glob@14.0.9`.
 
 Rollback means reverting the scoped overrides, lockfile, admission verifier,
 and source overlays together, then performing a clean install. That rollback

@@ -29,13 +29,13 @@ const testExcludeRequire = createRequire(join(testExcludeRoot, 'package.json'));
 
 test('installed override consumers resolve only exact integrity-pinned artifacts', () => {
   const evidence = verifyInstalledSecureArtifacts();
-  assert.equal(evidence.length, 13);
+  assert.equal(evidence.length, 16);
 });
 
-test('node-forge 1.4.2 preserves Expo certificate signing through the real consumer', () => {
+test('node-forge 1.4.4 preserves Expo certificate signing through the real consumer', () => {
   const forge = cliRequire('node-forge');
   const certificates = require('@expo/code-signing-certificates');
-  assert.equal(cliRequire('node-forge/package.json').version, '1.4.2');
+  assert.equal(cliRequire('node-forge/package.json').version, '1.4.4');
   const keyPair = forge.pki.rsa.generateKeyPair({ bits: 512, e: 65537 });
   const pem = certificates.convertKeyPairToPEM(keyPair);
   const restored = certificates.convertKeyPairPEMToKeyPair(pem);
@@ -75,7 +75,8 @@ test('upstream node-forge rejects the retired backport attack in Node and browse
   rejectsNestedDigest(forge);
   const forgeRoot = resolve(cliRequire.resolve('node-forge/package.json'), '..');
   for (const bundle of ['forge.min.js', 'forge.all.min.js']) {
-    const context = { window: {}, jQuery: null, console, setTimeout, clearTimeout };
+    const navigator = { appName: 'Netscape' };
+    const context = { window: { navigator }, navigator, jQuery: null, console, setTimeout, clearTimeout };
     vm.runInNewContext(readFileSync(join(forgeRoot, 'dist', bundle), 'utf8'), context);
     rejectsNestedDigest(context.window.forge);
   }
@@ -122,7 +123,7 @@ test('Expo CLI Zod schemas retain valid parsing and strict rejection under Zod 4
 });
 
 test('glob 14 preserves the APIs consumed by Expo CLI, config plugins, and Metro', async () => {
-  assert.equal(cliRequire('glob/package.json').version, '14.0.2');
+  assert.equal(cliRequire('glob/package.json').version, '14.0.9');
   const root = join(scratch, 'glob-consumers');
   mkdirSync(join(root, 'packages/one'), { recursive: true });
   mkdirSync(join(root, 'packages/two'), { recursive: true });
@@ -239,7 +240,7 @@ test('source-verified deepmerge 4.3.1 preserves Expo config merge behavior and b
 });
 
 test('minimatch 11 preserves Expo fingerprint matching and bounds malicious preprocessing', () => {
-  assert.equal(fingerprintRequire('minimatch/package.json').version, '11.0.1');
+  assert.equal(fingerprintRequire('minimatch/package.json').version, '11.0.13');
   const paths = require('@expo/fingerprint/build/utils/Path');
   const matchers = paths.buildPathMatchObjects(['**/node_modules/**', '!packages/kept/**']);
   assert.equal(paths.isIgnoredPathWithMatchObjects('apps/mobile/node_modules/pkg/index.js', matchers), true);
@@ -256,8 +257,8 @@ test('minimatch 11 preserves Expo fingerprint matching and bounds malicious prep
 
 test('test-exclude 8 preserves Babel Istanbul include/exclude and glob semantics', async () => {
   assert.equal(require('test-exclude/package.json').version, '8.0.0');
-  assert.equal(testExcludeRequire('glob/package.json').version, '14.0.2');
-  assert.equal(testExcludeRequire('minimatch/package.json').version, '11.0.1');
+  assert.equal(testExcludeRequire('glob/package.json').version, '14.0.9');
+  assert.equal(testExcludeRequire('minimatch/package.json').version, '11.0.13');
   const TestExclude = require('test-exclude');
   const root = join(scratch, 'test-exclude');
   mkdirSync(join(root, 'src'), { recursive: true });
@@ -279,4 +280,17 @@ test('test-exclude 8 preserves Babel Istanbul include/exclude and glob semantics
     plugins: [[istanbul, { cwd: root, include: ['**/*.js'] }]],
   });
   assert.match(transformed.code, /cov_/);
+});
+
+test('Jest 29 resolves sibling files and coverage globs with the patched glob release', () => {
+  require('../mobile/jest.config.js');
+  const runtime = createRequire(require.resolve('jest-runtime'));
+  const helpers = runtime('./helpers.js');
+  const file = join(scratch, 'sibling.tsx');
+  writeFileSync(file, 'export {};');
+  assert.match(helpers.findSiblingsWithFileExtension(['js'], join(scratch, 'test.js'), './sibling'), /sibling\.tsx/);
+  const reporterGlob = createRequire(require.resolve('@jest/reporters'))('glob');
+  const configGlob = createRequire(require.resolve('jest-config'))('glob');
+  assert.deepEqual(reporterGlob.default.sync('*.tsx', { cwd: scratch }), ['sibling.tsx']);
+  assert.deepEqual(configGlob.sync('*.tsx', { cwd: scratch }), ['sibling.tsx']);
 });

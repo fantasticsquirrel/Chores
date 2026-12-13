@@ -10,19 +10,19 @@ const root = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 export const ARTIFACTS = Object.freeze({
   glob: {
-    version: '14.0.2',
-    resolved: 'https://registry.npmjs.org/glob/-/glob-14.0.2.tgz',
-    integrity: 'sha512-vfMgTR2djMHPUchsJMLpZlYQvtjVL+mHpEr5wPpoCbQs2vr/FBNK+3Gnl9Ara1DSs4Aeg4eG9HiADb5/rkY/ZA==',
+    version: '14.0.9',
+    resolved: 'https://registry.npmjs.org/glob/-/glob-14.0.9.tgz',
+    integrity: 'sha512-b/6Wnp44YaDWEjgsUduPeOq2X/1/ZvhRpSOwKI5+QpCtLKGpCydMXuQDcmiqFOVosTOoI+g7vXwZrmpz9bU9Lw==',
   },
   minimatch: {
-    version: '11.0.1',
-    resolved: 'https://registry.npmjs.org/minimatch/-/minimatch-11.0.1.tgz',
-    integrity: 'sha512-t+Vn6DX4wPCxS23y03C0uhF7S1jpi1GfqPrnlEipCJaA2ykiNbMkVlDutZtmvLfRcUN6R8AYVlzTsQrT4RZoLQ==',
+    version: '11.0.13',
+    resolved: 'https://registry.npmjs.org/minimatch/-/minimatch-11.0.13.tgz',
+    integrity: 'sha512-TWcAlkmh2ownNpGJH476QHAIPg4OOf/tp1RsGS6xsvdc9xmrhRvImOZamqTrcW6z22e/DAuMnGwGPS0loIE88w==',
   },
   'node-forge': {
-    version: '1.4.2',
-    resolved: 'https://registry.npmjs.org/node-forge/-/node-forge-1.4.2.tgz',
-    integrity: 'sha512-rRtAR5XLJ8gCKd9du4qrKAsgCG1ObGP4gLeNJMa4vYSeq4bmBMOJk5IHkrviBV0q7uoAJlVd8HEQYQSVUb4FGQ==',
+    version: '1.4.4',
+    resolved: 'https://registry.npmjs.org/node-forge/-/node-forge-1.4.4.tgz',
+    integrity: 'sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==',
   },
   'test-exclude': {
     version: '8.0.0',
@@ -37,6 +37,9 @@ export const ARTIFACTS = Object.freeze({
 });
 
 export const CONSUMERS = Object.freeze([
+  { name: '@jest/reporters', version: '29.7.0', dependency: 'glob' },
+  { name: 'jest-config', version: '29.7.0', dependency: 'glob' },
+  { name: 'jest-runtime', version: '29.7.0', dependency: 'glob' },
   { name: '@expo/cli', version: '56.1.27', dependency: 'glob' },
   { name: '@expo/cli', version: '56.1.27', dependency: 'node-forge' },
   { name: '@expo/cli', version: '56.1.27', dependency: 'zod' },
@@ -46,7 +49,7 @@ export const CONSUMERS = Object.freeze([
   { name: '@expo/fingerprint', version: '0.19.10', dependency: 'glob' },
   { name: '@expo/fingerprint', version: '0.19.10', dependency: 'minimatch' },
   { name: '@expo/metro-config', version: '56.0.20', dependency: 'glob' },
-  { name: 'glob', version: '14.0.2', dependency: 'minimatch' },
+  { name: 'glob', version: '14.0.9', dependency: 'minimatch' },
   { name: 'babel-plugin-istanbul', version: '6.1.1', dependency: 'test-exclude' },
   { name: 'test-exclude', version: '8.0.0', dependency: 'glob' },
   { name: 'test-exclude', version: '8.0.0', dependency: 'minimatch' },
@@ -78,14 +81,17 @@ function packageNameForLockPath(path) {
 
 function expectedOverrides() {
   return {
-    '@expo/cli': { glob: '14.0.2', 'node-forge': '1.4.2', zod: '4.6.7' },
-    '@expo/code-signing-certificates': { 'node-forge': '1.4.2' },
-    '@expo/config': { deepmerge: '4.3.1', glob: '14.0.2' },
-    '@expo/config-plugins': { glob: '14.0.2' },
-    '@expo/fingerprint': { glob: '14.0.2', minimatch: '11.0.1' },
-    '@expo/metro-config': { glob: '14.0.2' },
+    '@jest/reporters': { glob: '14.0.9' },
+    'jest-config': { glob: '14.0.9' },
+    'jest-runtime': { glob: '14.0.9' },
+    '@expo/cli': { glob: '14.0.9', 'node-forge': '1.4.4', zod: '4.6.7' },
+    '@expo/code-signing-certificates': { 'node-forge': '1.4.4' },
+    '@expo/config': { deepmerge: '4.3.1', glob: '14.0.9' },
+    '@expo/config-plugins': { glob: '14.0.9' },
+    '@expo/fingerprint': { glob: '14.0.9', minimatch: '11.0.13' },
+    '@expo/metro-config': { glob: '14.0.9' },
     'babel-plugin-istanbul': {
-      'test-exclude': { '.': '8.0.0', glob: '14.0.2', minimatch: '11.0.1' },
+      'test-exclude': { '.': '8.0.0', glob: '14.0.9', minimatch: '11.0.13' },
     },
   };
 }
