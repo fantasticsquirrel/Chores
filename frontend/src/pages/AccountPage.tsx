@@ -21,12 +21,12 @@ export function AccountPage(): ReactElement {
     <div className="account-grid">
       <nav className="quick-actions" aria-label="Account sections">
         {sections.map((item) => <Button key={item} aria-pressed={section === item}
+          variant={section === item ? "primary" : "secondary"}
           onClick={() => navigate(item === "security" ? "/account/security" : `/account?section=${item}`)}>
           {item[0].toUpperCase() + item.slice(1)}
         </Button>)}
       </nav>
       {section === "appearance" ? <Card as="section" className="appearance-card">
-        <p className="eyebrow">Personalize</p>
         <h1>Appearance</h1>
         <p>Choose the visual style for this device. Your selection is saved automatically.</p>
         <ThemePicker />

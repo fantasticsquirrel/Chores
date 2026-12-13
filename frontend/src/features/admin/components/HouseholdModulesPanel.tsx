@@ -56,29 +56,20 @@ export function HouseholdModulesPanel({
         </p>
       ) : null}
       {!loading && error === null ? (
-        <ul className="balance-list" aria-label="Household module toggles">
+        <ul className="admin-module-list" aria-label="Household module toggles">
           {modules.map((module) => {
             const locked = !module.can_disable;
             const pending = pendingKey !== null;
             return (
-              <li key={module.key} className="balance-item">
-                <div>
-                  <p className="balance-name">{module.name}</p>
-                  <p className="balance-meta">{module.description}</p>
-                  {locked ? (
-                    <p className="balance-meta">
-                      Required for household administration; it cannot be
-                      disabled.
-                    </p>
-                  ) : null}
-                </div>
+              <li key={module.key} className="admin-module">
+                <h3>{module.name}</h3>
                 <button
                   type="button"
                   role="switch"
                   aria-label={`${module.name} household module`}
                   aria-checked={module.enabled}
                   disabled={locked || pending}
-                  className={`jewel-button button-reset${module.enabled ? "" : " danger-button"}`}
+                  className="admin-module-switch"
                   onClick={() => void onToggle(module)}
                 >
                   {pendingKey === module.key
@@ -86,7 +77,17 @@ export function HouseholdModulesPanel({
                     : module.enabled
                       ? "On"
                       : "Off"}
+                  <span aria-hidden="true" className="admin-switch-track" />
                 </button>
+                <div className="admin-module-description">
+                  <p>{module.description}</p>
+                  {locked ? (
+                    <p>
+                      Required for household administration; it cannot be
+                      disabled.
+                    </p>
+                  ) : null}
+                </div>
               </li>
             );
           })}

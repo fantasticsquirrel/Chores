@@ -134,6 +134,11 @@ for (const viewport of [
     await expect(
       page.getByLabel("Current Password", { exact: true }),
     ).toBeVisible();
+    const sectionNav = await account.boundingBox();
+    const securityTitle = await page
+      .getByRole("heading", { name: "Account Security", exact: true })
+      .boundingBox();
+    expect(sectionNav!.y + sectionNav!.height).toBeLessThan(securityTitle!.y);
     await expect(
       page.getByRole("heading", { name: "Appearance", exact: true }),
     ).toBeHidden();
@@ -322,6 +327,41 @@ for (const viewport of [
       page.getByRole("button", { name: "✓ Admin", exact: true }),
     ).toBeDisabled();
     await expect(page.getByLabel("Email", { exact: true })).toBeHidden();
+    const dashboard = page.getByRole("region", { name: "Admin dashboard" });
+    const panelWidths = await dashboard
+      .getByRole("article")
+      .evaluateAll((panels) => panels.map((panel) => panel.clientWidth));
+    for (const width of panelWidths.slice(1)) {
+      expect(
+        width,
+        "Settings panels should use the same width as the heading",
+      ).toBe(panelWidths[0]);
+    }
+    for (const list of await dashboard.getByRole("list").all()) {
+      expect(
+        await list.evaluate((element) => {
+          const bounds = element.getBoundingClientRect();
+          return Array.from(element.querySelectorAll("li, button")).every(
+            (item) => {
+              const rect = item.getBoundingClientRect();
+              return (
+                rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
+              );
+            },
+          );
+        }),
+        "Settings and their controls should fit within each list",
+      ).toBe(true);
+    }
+    const tiles = page
+      .getByRole("list", { name: "Household module toggles" })
+      .getByRole("listitem");
+    const sameRow = await tiles.evaluateAll(
+      ([first, second]) =>
+        first.getBoundingClientRect().top ===
+        second.getBoundingClientRect().top,
+    );
+    expect(sameRow).toBe(viewport.width === 1440);
     await expectNoHorizontalOverflow(page);
 
     const addParent = page.getByRole("button", {

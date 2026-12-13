@@ -103,7 +103,7 @@ body {
   position: relative;
   min-height: 100vh;
   padding: 1.25rem;
-  overflow: hidden;
+  overflow-x: clip;
 }
 
 .background-orb {
@@ -633,6 +633,45 @@ body {
 
 .dashboard-panel {
   grid-column: span 12;
+  min-width: 0;
+}
+
+.dashboard-grid > :is(.inline-toast, [role="status"]) {
+  grid-column: 1 / -1;
+}
+
+.dashboard-panel h2:first-child,
+.dashboard-panel .panel-header-row h2 {
+  margin-block: 0;
+}
+
+.summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0 0;
+}
+
+.summary-metrics > div {
+  border-radius: var(--radius-button);
+  background: var(--surface-soft);
+  padding: 1rem;
+}
+
+.summary-metrics dt {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.summary-metrics dd {
+  margin: 0.35rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-metrics .metric-card {
+  grid-column: auto;
 }
 
 .metric-label {
@@ -1381,7 +1420,12 @@ body {
 }
 
 .account-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+.account-grid > nav {
+  margin-top: 0;
 }
 
 .ops-shell {

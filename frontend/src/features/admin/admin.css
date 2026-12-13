@@ -1,0 +1,137 @@
+.admin-module-list,
+.admin-access-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-module-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+
+.admin-module,
+.admin-access-row {
+  min-width: 0;
+  padding: 0.85rem 1rem 1rem;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-button);
+  background: var(--surface-solid);
+}
+
+.admin-module {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: center;
+  column-gap: 0.5rem;
+}
+
+.admin-dashboard h2 {
+  margin: 0;
+}
+
+.admin-dashboard h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: 700 1rem/1.35 var(--font-ui);
+}
+
+.admin-module-description {
+  grid-column: 1 / -1;
+}
+
+.admin-module .admin-module-description p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.admin-module .admin-module-description p + p {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.admin-module-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0 0.15rem;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-main);
+  font: 650 0.85rem var(--font-ui);
+  cursor: pointer;
+}
+
+.admin-switch-track {
+  display: inline-flex;
+  align-items: center;
+  width: 2.45rem;
+  height: 1.45rem;
+  padding: 0.15rem;
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+}
+
+.admin-switch-track::before {
+  content: "";
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.admin-module-switch[aria-checked="true"] .admin-switch-track {
+  justify-content: flex-end;
+  background: var(--accent-cyan);
+  border-color: var(--accent-cyan);
+  color: var(--accent-foreground);
+}
+
+.admin-module-switch:disabled {
+  cursor: not-allowed;
+  color: var(--text-muted);
+}
+
+.admin-module-switch:disabled .admin-switch-track {
+  background: var(--surface-soft);
+  border-color: var(--surface-border);
+  color: var(--text-muted);
+}
+
+.admin-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.admin-account span {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.admin-access-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.admin-access-controls .secondary-button.jewel-button {
+  max-width: 100%;
+  padding-inline: 0.8rem;
+  background: var(--surface-solid);
+  font-size: 0.9rem;
+}
+
+.admin-access-controls .secondary-button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent-cyan) 50%, var(--surface-border));
+  background: var(--surface-soft);
+  font-weight: 700;
+}

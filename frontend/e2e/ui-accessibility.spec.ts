@@ -35,7 +35,7 @@ for (const viewport of [
     await page.goto("/chore/parent/chores");
     for (const theme of ["Paper & Pine", "Clearline", "Orbit Club"]) {
       await page.getByRole("button", { name: theme, exact: true }).click();
-      const child = page.locator("select.text-input").first();
+      const child = page.getByRole("combobox", { name: "Child", exact: true });
       await expect(child).toBeVisible();
       await expect(child).toBeEnabled();
       await child.focus();

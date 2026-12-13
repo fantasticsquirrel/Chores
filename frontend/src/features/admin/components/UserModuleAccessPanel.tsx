@@ -1,12 +1,15 @@
 import type { ReactElement } from "react";
 
 import type { HouseholdModuleAccess, UserModuleAccess } from "../../../api";
-import {
-  familyModules,
-  type FamilyModuleKey,
-} from "../../../modules/registry";
-import { Card, InlineNotice } from "../../../ui";
+import { familyModules, type FamilyModuleKey } from "../../../modules/registry";
+import { Button, Card, InlineNotice } from "../../../ui";
 import { hasModule, isLastAdminAccess } from "../lib/moduleAccess";
+
+const roleLabels = {
+  PARENT_ADMIN: "Parent admin",
+  PARENT: "Parent",
+  CHILD: "Child",
+};
 
 type UserModuleAccessPanelProps = {
   actionError: string | null;
@@ -37,7 +40,10 @@ export function UserModuleAccessPanel({
   return (
     <Card className="dashboard-panel">
       <h2>Module Access Matrix</h2>
-      <p>Individual user access: these controls affect only the named person. They cannot enable a module that is off for the household.</p>
+      <p>
+        Individual user access: these controls affect only the named person.
+        They cannot enable a module that is off for the household.
+      </p>
       {loading ? <p>Loading module access...</p> : null}
       {error !== null ? (
         <InlineNotice variant="error">
@@ -54,22 +60,19 @@ export function UserModuleAccessPanel({
       ) : null}
 
       {!loading && error === null ? (
-        <ul className="balance-list" aria-label="User module access list">
+        <ul className="admin-access-list" aria-label="User module access list">
           {users.map((user) => (
-            <li
-              key={user.id}
-              className="balance-item"
-              style={{ alignItems: "flex-start" }}
-            >
-              <div>
-                <p className="balance-name">{user.email}</p>
-                <p className="balance-meta">
-                  {user.role}
+            <li key={user.id} className="admin-access-row">
+              <div className="admin-account">
+                <h3>{user.email}</h3>
+                <span>
+                  {roleLabels[user.role]}
                   {user.child_id ? ` · child ${user.child_id}` : ""}
-                </p>
+                </span>
               </div>
               <div
-                className="quick-actions"
+                role="group"
+                className="admin-access-controls"
                 aria-label={`Module access for ${user.email}`}
               >
                 {familyModules.map((module) => {
@@ -84,10 +87,10 @@ export function UserModuleAccessPanel({
                     globallyDisabled ||
                     isLastAdminAccess(users, user, module.key);
                   return (
-                    <button
+                    <Button
                       key={module.key}
                       type="button"
-                      className={`jewel-button button-reset${enabled ? "" : " danger-button"}`}
+                      variant="secondary"
                       aria-pressed={enabled}
                       disabled={disabled}
                       title={
@@ -109,7 +112,7 @@ export function UserModuleAccessPanel({
                             ? "✓"
                             : "—"}{" "}
                       {module.label}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { apiClient, type NotificationItem, type NotificationSettings } from "../api";
 import { useAuth } from "../auth/useAuth";
 import { formatApiError } from "../lib/errors";
-import { Button, Card, FormField, InlineNotice } from "../ui";
+import { Badge, Button, Card, FormField, InlineNotice, TextInput } from "../ui";
 import "../features/notifications/notification-views.css";
 
 const DEFAULT_SETTINGS: NotificationSettings = {
@@ -197,25 +197,24 @@ function NotificationWorkspace(): ReactElement {
 
   return (
     <Card as="section" className="notification-page">
-      <div className="section-heading-row">
+      <div className="panel-header-row">
         <div>
-          <p className="eyebrow">Family Manager</p>
           <h1>Notifications</h1>
           <p>Chore reminders, approval alerts, and configurable app push notifications.</p>
         </div>
-        <span className="badge">{unreadCount} unread</span>
+        <Badge>{unreadCount} unread</Badge>
       </div>
 
       <nav className="quick-actions" aria-label="Notification views">
-        <Button aria-pressed={view === "inbox"} onClick={() => setView("inbox")}>Inbox</Button>
-        <Button aria-pressed={view === "settings"} onClick={() => setView("settings")}>Settings</Button>
+        <Button variant={view === "inbox" ? "primary" : "secondary"} aria-pressed={view === "inbox"} onClick={() => setView("inbox")}>Inbox</Button>
+        <Button variant={view === "settings" ? "primary" : "secondary"} aria-pressed={view === "settings"} onClick={() => setView("settings")}>Settings</Button>
       </nav>
       <div>
         {view === "inbox" ? <section>
           {error !== null ? <InlineNotice variant="error">{error} <Button onClick={() => void loadInbox()}>Retry inbox</Button></InlineNotice> : null}
           <div className="quick-actions" aria-label="Inbox filter">
-            <Button aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</Button>
-            <Button aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread</Button>
+            <Button variant={!unreadOnly ? "primary" : "secondary"} aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</Button>
+            <Button variant={unreadOnly ? "primary" : "secondary"} aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread</Button>
             <Button disabled={loading} onClick={() => void loadInbox()}>Refresh inbox</Button>
           </div>
           {loading ? <p role="status">Loading notifications...</p> : null}
@@ -246,7 +245,7 @@ function NotificationWorkspace(): ReactElement {
           {settingsLoading ? <p role="status">Loading reminder settings...</p> : null}
           {!settingsReady && !settingsLoading ? <Button onClick={() => setSettingsAttempt((value) => value + 1)}>Retry reminder settings</Button> : null}
           {JSON.stringify(settings) !== JSON.stringify(savedSettings) ? <p role="status">Unsaved reminder changes</p> : null}
-          <fieldset disabled={!settingsReady || settingsLoading || saving} style={{ border: 0, padding: 0, margin: 0 }}>
+          <fieldset disabled={!settingsReady || settingsLoading || saving} className="notification-settings-form">
 
           <h2>Chore reminder settings</h2>
           <label className="checkbox-row">
@@ -266,16 +265,16 @@ function NotificationWorkspace(): ReactElement {
             Submission and approval alerts
           </label>
           <FormField label="Daily digest time">
-            <input id="daily-digest-time" type="time" value={settings.daily_digest_time} onChange={(event) => setSettings({ ...settings, daily_digest_time: event.target.value })} />
+            <TextInput id="daily-digest-time" type="time" value={settings.daily_digest_time} onChange={(event) => setSettings({ ...settings, daily_digest_time: event.target.value })} />
           </FormField>
           <FormField label="Due soon hours">
-            <input id="due-soon-hours" type="number" min={1} max={168} value={settings.due_soon_hours} onChange={(event) => setSettings({ ...settings, due_soon_hours: Number(event.target.value) })} />
+            <TextInput id="due-soon-hours" type="number" min={1} max={168} value={settings.due_soon_hours} onChange={(event) => setSettings({ ...settings, due_soon_hours: Number(event.target.value) })} />
           </FormField>
           <FormField label="Quiet hours start">
-            <input id="quiet-hours-start" type="time" value={settings.quiet_hours_start} onChange={(event) => setSettings({ ...settings, quiet_hours_start: event.target.value })} />
+            <TextInput id="quiet-hours-start" type="time" value={settings.quiet_hours_start} onChange={(event) => setSettings({ ...settings, quiet_hours_start: event.target.value })} />
           </FormField>
           <FormField label="Quiet hours end">
-            <input id="quiet-hours-end" type="time" value={settings.quiet_hours_end} onChange={(event) => setSettings({ ...settings, quiet_hours_end: event.target.value })} />
+            <TextInput id="quiet-hours-end" type="time" value={settings.quiet_hours_end} onChange={(event) => setSettings({ ...settings, quiet_hours_end: event.target.value })} />
           </FormField>
           <div className="button-row">
             <Button type="button" onClick={() => void saveSettings()} disabled={saving}>{saving ? "Saving..." : "Save reminder settings"}</Button>

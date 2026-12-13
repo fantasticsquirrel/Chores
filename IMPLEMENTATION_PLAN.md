@@ -85,3 +85,7 @@ STATUS: READY FOR PR REVIEW — `family-manager` keeps `/chore/` and `/chore-api
 - [x] Upgrade the bounded web runtime and convert all 26 registered Explorations with package-owned geometry, assets, mathematics and teaching. Preserve bundled native originals and existing bookmarks/overrides; require explicit per-version child approvals.
 - [x] Complete per-topic planning, independent security/education review, matched desktop/mobile visual review and integrated upload/update/rollback verification without app rebuilds. Full backend 828, web 708, shared 468 and native 758 tests pass, plus author/tool/browser gates. See `docs/verification/2026-10-24-all-exploration-packages.md` for exact evidence and remaining limitations.
 - [ ] Obtain separate authorization before any push, remote PR creation, merge, deployment or production package migration. Local PR draft: `docs/plans/2026-10-24-all-exploration-packages-pr-draft.md`. No Android release changes are included.
+
+## Family Manager web layouts (2026-12-12)
+
+- [x] Fix the narrow Admin settings panels and improve navigation, account and reminder settings, and dashboard summaries. Verify desktop and phone layouts and keyboard operation with an isolated household.

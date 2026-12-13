@@ -4,3 +4,32 @@
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
+
+.notification-settings-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+  width: min(100%, 42rem);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.notification-settings-form h2,
+.notification-settings-form .button-row {
+  grid-column: 1 / -1;
+}
+
+.notification-settings-form .checkbox-row {
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  background: var(--surface-soft);
+  border-radius: var(--radius-button);
+}
+
+@media (max-width: 520px) {
+  .notification-settings-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

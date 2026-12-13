@@ -64,7 +64,7 @@ export function HomeschoolSummary({
       {calendarChildId === "" ? <p>Select a child above to preview a summary.</p> : null}
       {calendarChildId !== "" ? (
         <>
-          <div className="dashboard-grid">
+          <div className="summary-metrics">
             <Card className="metric-card">
               <p className="metric-label">Attendance Days</p>
               <p className="metric-value">{reportUniqueDays}</p>

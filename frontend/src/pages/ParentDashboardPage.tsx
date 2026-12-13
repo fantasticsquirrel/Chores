@@ -253,7 +253,7 @@ export function ParentDashboardPage(): ReactElement {
           </Card>
           <Card className="dashboard-panel">
             <h2>Household summary</h2>
-            <dl className="quick-actions">
+            <dl className="summary-metrics">
               <div>
                 <dt>Pending Submissions</dt>
                 <dd>
