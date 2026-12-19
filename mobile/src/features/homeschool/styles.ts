@@ -97,6 +97,12 @@ function createHomeschoolStyles() {
     calendarSubjectInitialSelected: {
       color: colors.surface,
     },
+    calendarPlanMarker: {
+      color: colors.primary,
+      fontSize: 8,
+      fontWeight: "800",
+      marginTop: 2,
+    },
   });
 }
 

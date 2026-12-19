@@ -12,12 +12,14 @@ import { InlineNotice } from "../../components/InlineNotice";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { SectionCard } from "../../components/SectionCard";
 import { hasMobileDashboardCard } from "../../modules/registry";
+import { CalendarDashboardCard } from "../../features/calendar/components/CalendarDashboardCard";
 import type { AppTab } from "../../navigation/types";
 import { cardStyles } from "../../styles/cards";
 import { formStyles } from "../../styles/forms";
 import { shellStyles } from "../../styles/shell";
 import { todayDateString } from "../../utils/date";
 import { formatCents, formatError, isParentRole } from "../../utils/format";
+import { ParentHomeQuickActions } from "./ParentHomeQuickActions";
 
 type Resource<T> = { data: T | null; loading: boolean; error: string | null };
 const pending = <T,>(): Resource<T> => ({
@@ -49,7 +51,7 @@ export function ParentHomeScreen({
   onModulesLoaded: (modules: FamilyModule[]) => void;
   onNavigate?: (
     tab: AppTab,
-    context?: { childId?: number; date?: string },
+    context?: { childId?: number; date?: string; eventId?: string; originalOccurrenceKey?: string; requestId?: string },
   ) => void;
   session: AuthSessionResponse;
 }) {
@@ -71,6 +73,10 @@ export function ParentHomeScreen({
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
+  const verifiedAuthority = useRef<{
+    scope: string;
+    modules: FamilyModule[];
+  } | null>(null);
   const treeRequest = useRef<AbortController | null>(null);
   const retries = useRef<Partial<Record<RetryKey, () => Promise<void>>>>({});
   const publish = useRef(onModulesLoaded);
@@ -103,6 +109,7 @@ export function ParentHomeScreen({
     try {
       const response = await apiClient.getMyModules();
       if (!current()) return;
+      verifiedAuthority.current = { scope, modules: response.modules };
       setAuthority({ scope, modules: response.modules });
       publish.current(response.modules);
       // The optional tree shortcut must not block the daily action queue.
@@ -235,7 +242,17 @@ export function ParentHomeScreen({
         (old, value) => ({ ...old, owed: value }),
       );
     } catch (refreshError) {
-      if (current()) setError(formatError(refreshError));
+      if (current()) {
+        const retained = (
+          verifiedAuthority.current?.scope === scope
+            ? verifiedAuthority.current.modules
+            : modules
+        ).filter((module) => module.key !== "calendar");
+        verifiedAuthority.current = { scope, modules: retained };
+        setAuthority({ scope, modules: retained });
+        publish.current(retained);
+        setError(formatError(refreshError));
+      }
     } finally {
       if (current()) setLoading(false);
     }
@@ -258,6 +275,7 @@ export function ParentHomeScreen({
         treeRequest.current = null;
         retries.current = {};
         setTreeCount(null);
+        verifiedAuthority.current = null;
         setAuthority(null);
         setResult(null);
         setLoading(false);
@@ -268,7 +286,7 @@ export function ParentHomeScreen({
   function action(
     label: string,
     tab: AppTab,
-    context?: { childId?: number; date?: string },
+    context?: { childId?: number; date?: string; eventId?: string; originalOccurrenceKey?: string; requestId?: string },
   ) {
     return onNavigate ? (
       <ActionButton
@@ -315,6 +333,9 @@ export function ParentHomeScreen({
         }
       />
       {error !== null ? <InlineNotice tone="error" message={error} /> : null}
+      {hasMobileDashboardCard("calendar") && effectiveModules.some((module) => module.key === "calendar") ? (
+        <CalendarDashboardCard onOpenCalendar={(context) => onNavigate?.("calendar", context)} />
+      ) : null}
       {choresEnabled ? (
         <>
           <SectionCard title="Today" subtitle="Action queue">
@@ -447,41 +468,13 @@ export function ParentHomeScreen({
           </SectionCard>
         </>
       ) : null}
-      {parent && onNavigate ? (
-        <SectionCard title="Quick Actions">
-          <View style={formStyles.inlineButtons}>
-            {choresEnabled ? (
-              <>
-                {action(
-                  choresModule?.can_manage === false
-                    ? "View Children"
-                    : "Manage Children",
-                  "children",
-                )}
-                {action("Open Review", "review")}
-                {action("Money & History", "money")}
-              </>
-            ) : null}
-            {effectiveModules.some((module) => module.key === "homeschool")
-              ? action("Open Homeschool", "homeschool")
-              : null}
-            {authority?.scope === scope &&
-            treeCount?.scope === scope &&
-            effectiveModules.some((module) => module.key === "family-tree") &&
-            hasMobileDashboardCard("family-tree")
-              ? action(
-                  treeCount.count === 0
-                    ? "Start your family tree"
-                    : "Open family tree",
-                  "family-tree",
-                )
-              : null}
-            {effectiveModules.some((module) => module.key === "recipes")
-              ? action("Open Cookbook", "recipes")
-              : null}
-          </View>
-        </SectionCard>
-      ) : null}
+      {parent && onNavigate ? <ParentHomeQuickActions
+        choresEnabled={choresEnabled}
+        choresReadOnly={choresModule?.can_manage === false}
+        familyTreeCount={authority?.scope === scope && treeCount?.scope === scope ? treeCount.count : null}
+        modules={effectiveModules}
+        onNavigate={onNavigate}
+      /> : null}
       <SectionCard title="Enabled modules">
         {effectiveModules.length === 0 ? (
           <Text style={shellStyles.mutedText}>No modules loaded yet.</Text>

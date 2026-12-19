@@ -15,6 +15,7 @@ describe("frontend family module registry", () => {
       "homeschool",
       "recipes",
       "admin",
+      "calendar",
       ...(supported.some((module) => module.key === "family-tree")
         ? ["family-tree"]
         : []),
@@ -47,6 +48,7 @@ describe("frontend family module registry", () => {
       "homeschool",
       "recipes",
       "family-tree",
+      "calendar",
     ]);
   });
 });

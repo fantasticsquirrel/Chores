@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 
 import { apiClient } from "./api/client";
+import { ActionButton } from "./components/ActionButton";
 import { InlineNotice } from "./components/InlineNotice";
 import { SafeAreaScreen } from "./components/SafeAreaScreen";
 import { useModules } from "./hooks/useModules";
@@ -26,10 +27,17 @@ import { DiscoveryLabScreen } from "./screens/DiscoveryLabScreen";
 import { FamilyTreeScreen } from "./screens/FamilyTreeScreen";
 import { RecipesScreen } from "./screens/recipes/RecipesScreen";
 import { NotificationsScreen } from "./screens/notifications/NotificationsScreen";
+import {
+  CalendarScreen,
+  type CalendarExternalNavigation,
+  type CalendarNavigationIntent,
+} from "./screens/calendar/CalendarScreen";
+import { CalendarDisplayScreen } from "./screens/calendar/CalendarDisplayScreen";
 import { shellStyles } from "./styles/shell";
 import { isParentRole } from "./utils/format";
 import { useTheme } from "./theme/ThemeContext";
 import { useNativePush } from "./features/notifications/lib/useNativePush";
+import { resolveAttendanceNavigation } from "./features/homeschool/lib/attendanceNavigation";
 
 export function AppShell() {
   const { definition, theme } = useTheme();
@@ -46,10 +54,50 @@ export function AppShell() {
     setActiveTab,
   } = useSessionBootstrap({ loadModules, setModules });
 
-  const nativePush = useNativePush(session, modules, setActiveTab);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [choreContext, setChoreContext] = useState<{ childId?: number; date?: string }>({});
-  useEffect(() => { setChoreContext({}); }, [session?.user.id, session?.user.household_id]);
+  const [choreContext, setChoreContext] = useState<{
+    childId?: number;
+    date?: string;
+  }>({});
+  const [calendarContext, setCalendarContext] =
+    useState<CalendarNavigationIntent | null>(null);
+  const [attendanceContext, setAttendanceContext] = useState<{
+    childId: number;
+    date: string;
+    openEditor?: boolean;
+    returnToCalendar?: boolean;
+    returnEventId?: string;
+    returnOccurrenceKey?: string;
+  } | null>(null);
+  const [homeschoolReturnContext, setHomeschoolReturnContext] = useState<{
+    childId: number;
+    date: string;
+  } | null>(null);
+  const [pairedDisplayOpen, setPairedDisplayOpen] = useState(false);
+  const nativePush = useNativePush(session, modules, (tab, context) => {
+    if (tab === "calendar")
+      setCalendarContext({ kind: "calendar", ...context });
+    setActiveTab(tab);
+  });
+  useEffect(() => {
+    setChoreContext({});
+    setCalendarContext(null);
+    setAttendanceContext(null);
+    setHomeschoolReturnContext(null);
+    setPairedDisplayOpen(false);
+  }, [session?.user.id, session?.user.household_id]);
+  useEffect(() => {
+    if (
+      session?.user.role === "CHILD" ||
+      !canAccessMobileModule(modules, "homeschool")
+    ) {
+      setAttendanceContext(null);
+      setHomeschoolReturnContext(null);
+    }
+    if (!canAccessMobileModule(modules, "calendar")) {
+      setHomeschoolReturnContext(null);
+    }
+  }, [modules, session?.user.role]);
   const moreButtonRef = useRef<View>(null);
   const scrollRef = useRef<ScrollView>(null);
   const resetScroll = useCallback(
@@ -80,6 +128,41 @@ export function AppShell() {
     setMoreOpen(false);
   }, [navigation, session?.user.id, session?.user.role]);
 
+  function handleCalendarNavigation(intent: CalendarExternalNavigation) {
+    if (intent.kind === "calendar") {
+      setHomeschoolReturnContext(null);
+      setCalendarContext(intent);
+      setActiveTab("calendar");
+      return;
+    }
+    if (intent.kind === "inbox") {
+      setActiveTab("notifications");
+      return;
+    }
+    if (intent.kind === "chore") {
+      if (!canAccessMobileModule(modules, "chores")) return;
+      setChoreContext({ childId: intent.childId, date: intent.date });
+      setActiveTab("chores");
+      return;
+    }
+    if (
+      !canAccessMobileModule(modules, "homeschool") ||
+      session?.user.role === "CHILD"
+    )
+      return;
+    const attendance = resolveAttendanceNavigation(intent);
+    if (attendance === null) return;
+    setAttendanceContext({
+      childId: attendance.childId,
+      date: attendance.date,
+      openEditor: true,
+      returnToCalendar: true,
+      returnEventId: intent.eventId,
+      returnOccurrenceKey: intent.returnOccurrenceKey,
+    });
+    setActiveTab("homeschool");
+  }
+
   if (bootstrapping) {
     return (
       <SafeAreaScreen>
@@ -93,12 +176,18 @@ export function AppShell() {
   }
 
   if (session === null) {
+    if (pairedDisplayOpen) {
+      return (
+        <CalendarDisplayScreen onExit={() => setPairedDisplayOpen(false)} />
+      );
+    }
     return (
       <LoginScreen
         apiBaseUrl={apiClient.apiBaseUrl}
         bootstrapError={bootstrapError}
         onChildLogin={handleChildLogin}
         onParentLogin={handleParentLogin}
+        onOpenCalendarDisplay={() => setPairedDisplayOpen(true)}
       />
     );
   }
@@ -115,16 +204,56 @@ export function AppShell() {
           onModulesLoaded={setModules}
           onNavigate={(tab, context) => {
             if (tab === "chores") setChoreContext(context ?? {});
+            if (tab === "calendar")
+              setCalendarContext({
+                kind: "calendar",
+                date: context?.date,
+                eventId: context?.eventId,
+                originalOccurrenceKey: context?.originalOccurrenceKey,
+                requestId: context?.requestId,
+              });
             setActiveTab(tab);
           }}
           session={session}
         />
       ) : null}
+      {activeTab === "calendar" &&
+      canAccessMobileModule(modules, "calendar") ? (
+        <>
+          {homeschoolReturnContext ? (
+            <ActionButton
+              compact
+              label="Back to Homeschool"
+              onPress={() => {
+                setAttendanceContext({
+                  ...homeschoolReturnContext,
+                  openEditor: false,
+                });
+                setHomeschoolReturnContext(null);
+                setCalendarContext(null);
+                setActiveTab("homeschool");
+              }}
+              variant="secondary"
+            />
+          ) : null}
+          <CalendarScreen
+            initialIntent={calendarContext}
+            modules={modules}
+            reloadModules={loadModules}
+            session={session}
+            onNavigate={handleCalendarNavigation}
+          />
+        </>
+      ) : null}
       {activeTab === "children" && canAccessMobileModule(modules, "chores") ? (
         <ChildrenScreen session={session} />
       ) : null}
       {activeTab === "chores" && canAccessMobileModule(modules, "chores") ? (
-        <ChoresScreen session={session} initialChildId={choreContext.childId} initialDate={choreContext.date} />
+        <ChoresScreen
+          session={session}
+          initialChildId={choreContext.childId}
+          initialDate={choreContext.date}
+        />
       ) : null}
       {activeTab === "review" && canAccessMobileModule(modules, "chores") ? (
         <ParentReviewScreen />
@@ -134,7 +263,45 @@ export function AppShell() {
       ) : null}
       {activeTab === "homeschool" &&
       canAccessMobileModule(modules, "homeschool") ? (
-        <HomeschoolScreen modules={modules} session={session} />
+        <HomeschoolScreen
+          initialAttendance={attendanceContext}
+          modules={modules}
+          onOpenCalendar={(plan) => {
+            if (
+              !canAccessMobileModule(modules, "calendar") ||
+              !canAccessMobileModule(modules, "homeschool")
+            )
+              return;
+            setAttendanceContext(null);
+            setHomeschoolReturnContext({
+              childId: plan.childId,
+              date: plan.date,
+            });
+            setCalendarContext({
+              kind: "calendar",
+              date: plan.date,
+              eventId: plan.eventId,
+              originalOccurrenceKey: plan.originalOccurrenceKey,
+            });
+            setActiveTab("calendar");
+          }}
+          onReturnToCalendar={
+            attendanceContext?.returnToCalendar
+              ? () => {
+                  setCalendarContext({
+                    kind: "calendar",
+                    date: attendanceContext.date,
+                    eventId: attendanceContext.returnEventId,
+                    originalOccurrenceKey:
+                      attendanceContext.returnOccurrenceKey,
+                  });
+                  setAttendanceContext(null);
+                  setActiveTab("calendar");
+                }
+              : undefined
+          }
+          session={session}
+        />
       ) : null}
       {activeTab === "admin" && canAccessMobileModule(modules, "admin") ? (
         <AdminScreen
@@ -164,7 +331,11 @@ export function AppShell() {
         <NotificationsScreen
           session={session}
           modules={modules}
-          onNavigate={setActiveTab}
+          onNavigate={(tab, context) => {
+            if (tab === "calendar")
+              setCalendarContext({ kind: "calendar", ...context });
+            setActiveTab(tab);
+          }}
           nativePush={nativePush}
         />
       ) : null}
@@ -195,8 +366,20 @@ export function AppShell() {
     <NotificationsScreen
       session={session}
       modules={modules}
-      onNavigate={setActiveTab}
+      onNavigate={(tab, context) => {
+        if (tab === "calendar")
+          setCalendarContext({ kind: "calendar", ...context });
+        setActiveTab(tab);
+      }}
       nativePush={nativePush}
+    />
+  ) : activeTab === "calendar" && canAccessMobileModule(modules, "calendar") ? (
+    <CalendarScreen
+      initialIntent={calendarContext}
+      modules={modules}
+      reloadModules={loadModules}
+      session={session}
+      onNavigate={handleCalendarNavigation}
     />
   ) : canAccessMobileModule(modules, "chores") ? (
     <ChildTodayScreen />
@@ -215,7 +398,8 @@ export function AppShell() {
         activeTab === "admin" ||
         activeTab === "recipes" ||
         activeTab === "discovery-lab" ||
-        activeTab === "family-tree"
+        activeTab === "family-tree" ||
+        activeTab === "calendar"
       ? activeTab
       : null;
   const activeModule =
@@ -248,7 +432,10 @@ export function AppShell() {
         keyboardShouldPersistTaps="handled"
       >
         {moduleKey !== null ? (
-          <ModuleAccessProvider key={`${session.user.household_id}:${session.user.id}:${moduleKey}`} module={activeModule}>
+          <ModuleAccessProvider
+            key={`${session.user.household_id}:${session.user.id}:${moduleKey}`}
+            module={activeModule}
+          >
             {activeModule?.can_manage !== true ? (
               <InlineNotice tone="warning" message="View-only access" />
             ) : null}

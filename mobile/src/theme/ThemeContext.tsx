@@ -10,6 +10,7 @@ import { refreshAdminStyles } from "../features/admin/styles";
 import { refreshAuthStyles } from "../features/auth/styles";
 import { refreshChoreStyles } from "../features/chores/styles";
 import { refreshHomeschoolStyles } from "../features/homeschool/styles";
+import { refreshCalendarStyles } from "../features/calendar/styles";
 
 const STORAGE_KEY = "family-manager-theme";
 const ThemeContext = createContext<{ theme: ThemeId; setTheme: (theme: ThemeId) => void }>({ theme: "paper-pine", setTheme: () => undefined });
@@ -27,6 +28,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     refreshAuthStyles();
     refreshCardStyles();
     refreshChoreStyles();
+    refreshCalendarStyles();
     refreshFormStyles();
     refreshHomeschoolStyles();
     refreshNavigationStyles();

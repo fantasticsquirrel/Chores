@@ -11,6 +11,7 @@ def test_backend_module_registry_matches_shared_contract() -> None:
         "homeschool",
         "recipes",
         "admin",
+        "calendar",
         "family-tree",
         "discovery-lab",
     ]
@@ -27,8 +28,8 @@ def test_backend_module_registry_matches_shared_contract() -> None:
         role.value: list(module_keys)
         for role, module_keys in DEFAULT_ROLE_MODULES.items()
     } == {
-        "PARENT_ADMIN": ["chores", "homeschool", "recipes", "admin", "family-tree", "discovery-lab"],
-        "PARENT": ["chores", "homeschool", "recipes", "family-tree", "discovery-lab"],
-        "CHILD": ["chores", "discovery-lab"],
+        "PARENT_ADMIN": ["chores", "homeschool", "recipes", "admin", "calendar", "family-tree", "discovery-lab"],
+        "PARENT": ["chores", "homeschool", "recipes", "calendar", "family-tree", "discovery-lab"],
+        "CHILD": ["chores", "calendar", "discovery-lab"],
     }
     assert set(DEFAULT_ROLE_MODULES) == {UserRole.PARENT_ADMIN, UserRole.PARENT, UserRole.CHILD}

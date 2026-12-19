@@ -13,6 +13,7 @@ describe("shared family module metadata", () => {
       "homeschool",
       "recipes",
       "admin",
+      "calendar",
       "family-tree",
       "discovery-lab",
     ]);
@@ -41,9 +42,28 @@ describe("shared family module metadata", () => {
         dashboard: true,
       },
     });
+    const calendar = FAMILY_MODULE_DEFINITIONS.find(
+      (module) => module.key === "calendar",
+    );
+    expect(calendar?.platformDefinitions).toEqual({
+      web: {
+        supported: true,
+        destination: "/calendar",
+        roles: ["PARENT_ADMIN", "PARENT", "CHILD"],
+        navigation: true,
+        dashboard: true,
+      },
+      mobile: {
+        supported: true,
+        destination: "calendar",
+        roles: ["PARENT_ADMIN", "PARENT", "CHILD"],
+        navigation: true,
+        dashboard: true,
+      },
+    });
   });
 
-  it("supports the cookbook and adult-only Family Tree on both platforms", () => {
+  it("supports Calendar, the cookbook and adult-only Family Tree on both platforms", () => {
     for (const platform of ["web", "mobile"] as const) {
       expect(
         getFamilyModulesForPlatform(platform).map((module) => module.key),
@@ -52,10 +72,14 @@ describe("shared family module metadata", () => {
         "homeschool",
         "recipes",
         "admin",
+        "calendar",
         "family-tree",
         "discovery-lab",
       ]);
       expect(isFamilyModuleSupportedOnPlatform("recipes", platform)).toBe(true);
+      expect(isFamilyModuleSupportedOnPlatform("calendar", platform)).toBe(
+        true,
+      );
       expect(isFamilyModuleSupportedOnPlatform("family-tree", platform)).toBe(
         true,
       );

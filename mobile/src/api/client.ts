@@ -7,9 +7,15 @@ import {
   normalizeBaseUrl,
   requiresCsrfToken,
   type BinaryDownload,
+  type PublicRequestOptions,
   type RequestQuery,
   type RequestOptions,
 } from "@family-manager/family-api/client-core";
+
+import {
+  calendarDisplayPublicRequest,
+  clearCalendarDisplayCredential,
+} from "./calendarDisplayTransport";
 
 export const DEFAULT_API_BASE_URL = "http://10.0.2.2:8000/chore-api";
 export const CSRF_HEADER_NAME = "X-CSRF-Token";
@@ -204,6 +210,80 @@ export class ApiClient extends FamilyTreeApiEndpoints {
     );
   }
 
+  protected override postBinary<TBody>(
+    path: string,
+    body: TBody,
+    options?: RequestOptions,
+  ): Promise<BinaryDownload> {
+    return this.request<BinaryDownload>(
+      path,
+      {
+        method: "POST",
+        signal: options?.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "text/calendar",
+        },
+        body: JSON.stringify(body),
+        cache: "no-store",
+      },
+      undefined,
+      "binary",
+    );
+  }
+
+  protected override postPublic<TResponse, TBody>(
+    path: string,
+    body: TBody,
+    options?: PublicRequestOptions,
+  ): Promise<TResponse> {
+    return this.publicRequest<TResponse, TBody>(path, body, options, "json");
+  }
+
+  protected override async postPublicNoContent<TBody>(
+    path: string,
+    body: TBody,
+    options?: PublicRequestOptions,
+  ): Promise<void> {
+    await this.publicRequest<void, TBody>(path, body, options, "no-content");
+  }
+
+  protected override postPublicBinary<TBody>(
+    path: string,
+    body: TBody,
+    options?: PublicRequestOptions,
+  ): Promise<BinaryDownload> {
+    return this.publicRequest<BinaryDownload, TBody>(
+      path,
+      body,
+      options,
+      "binary",
+    );
+  }
+
+  async clearCalendarDisplayCredential(): Promise<void> {
+    await clearCalendarDisplayCredential();
+  }
+
+  private async publicRequest<TResponse, TBody>(
+    path: string,
+    body: TBody,
+    options: PublicRequestOptions | undefined,
+    responseType: "json" | "binary" | "no-content",
+  ): Promise<TResponse> {
+    return calendarDisplayPublicRequest<TResponse, TBody>({
+      baseUrl: this.baseUrl,
+      body,
+      createError: (status, detail, data) =>
+        new ApiClientError(status, detail, data),
+      fetchImpl: this.fetchImpl,
+      invalidMetadataError: invalidDisplayMetadataError,
+      options,
+      path,
+      responseType,
+    });
+  }
+
   protected async postNoContent(path: string): Promise<void> {
     await this.request<void>(path, { method: "POST" });
   }
@@ -337,6 +417,16 @@ export class ApiClient extends FamilyTreeApiEndpoints {
 
 export function createApiClient(config: ApiClientConfig = {}): ApiClient {
   return new ApiClient(config);
+}
+
+function invalidDisplayMetadataError(): ApiClientError {
+  const data = {
+    error: {
+      code: "invalid_display_metadata",
+      message: "Invalid display response metadata.",
+    },
+  };
+  return new ApiClientError(502, data.error.message, data);
 }
 
 export const apiClient = createApiClient();

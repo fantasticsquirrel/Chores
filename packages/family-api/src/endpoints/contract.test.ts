@@ -137,6 +137,7 @@ describe("split endpoint contracts", () => {
     const settings: NotificationSettingUpdate = { push_enabled: false };
 
     await api.listNotifications({ unread: 1, limit: 5 });
+    await api.getNotification(701);
     await api.markNotificationRead(7);
     await api.markAllNotificationsRead();
     await api.getNotificationSettings();
@@ -153,6 +154,11 @@ describe("split endpoint contracts", () => {
         method: "GET",
         path: "/notifications",
         query: { unread: 1, limit: 5 },
+      },
+      {
+        method: "GET",
+        path: "/notifications/701",
+        query: undefined,
       },
       { method: "POST_NO_CONTENT", path: "/notifications/7/read" },
       {
@@ -184,6 +190,18 @@ describe("split endpoint contracts", () => {
       { method: "DELETE", path: "/push/subscriptions", query: undefined },
     ]);
   });
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid notification IDs before transport: %s",
+    async (notificationId) => {
+      const api = new EndpointHarness();
+
+      await expect(api.getNotification(notificationId)).rejects.toThrow(
+        "Notification ID must be a positive safe integer.",
+      );
+      expect(api.calls).toEqual([]);
+    },
+  );
 
   it("uses the session-scoped native contract without browser tokens or owner IDs", async () => {
     const api = new EndpointHarness();

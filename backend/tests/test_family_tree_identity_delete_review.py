@@ -144,11 +144,19 @@ def test_previous_head_forward_trigger_repair_preserves_rows_and_schema(tmp_path
         for name, expected in rows.items():
             current = connection.execute(text(f'SELECT * FROM "{name}"')).all()
             if name == "modules":
-                assert [row for row in current if row[0] != "discovery-lab"] == expected
-                assert [row for row in current if row[0] == "discovery-lab"] == [("discovery-lab", "Discovery Lab", "Interactive explorations with parent-controlled learning access.", 1)]
+                new_keys = {"discovery-lab", "calendar"}
+                assert [row for row in current if row[0] not in new_keys] == expected
+                assert [row for row in current if row[0] in new_keys] == [
+                    ("discovery-lab", "Discovery Lab", "Interactive explorations with parent-controlled learning access.", 1),
+                    ("calendar", "Calendar", "Shared family schedules, personal plans, requests, reminders, and displays.", 1),
+                ]
             elif name == "household_module_access":
-                assert [row for row in current if row[1] != "discovery-lab"] == expected
-                assert [(row[0], row[1], row[2]) for row in current if row[1] == "discovery-lab"] == [(901, "discovery-lab", 0)]
+                new_keys = {"discovery-lab", "calendar"}
+                assert [row for row in current if row[1] not in new_keys] == expected
+                assert [(row[0], row[1], row[2]) for row in current if row[1] in new_keys] == [
+                    (901, "discovery-lab", 0),
+                    (901, "calendar", 0),
+                ]
             else:
                 assert current == expected, name
         guard = connection.scalar(text("SELECT sql FROM sqlite_master WHERE name='trg_ft_identity_update'"))

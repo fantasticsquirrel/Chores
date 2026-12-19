@@ -15,10 +15,10 @@ import type {
   FamilyTreePurgePreviewRequest,
 } from "../models/family-tree-transfer";
 import type { BinaryDownload, RequestOptions } from "../client-core";
-import { FamilyTreeTransferApiEndpoints } from "./family-tree-transfer";
+import { FamilyCalendarApiEndpoints } from "./calendar";
 
 /** Public Family Tree client: managed media and previewed merge/purge commands. */
-export abstract class FamilyTreeApiEndpoints extends FamilyTreeTransferApiEndpoints {
+export abstract class FamilyTreeApiEndpoints extends FamilyCalendarApiEndpoints {
   // Platforms own original File/URI parts and caption/revision FormData fields.
   async uploadFamilyTreeMedia(
     body: FormData,

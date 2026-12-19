@@ -13,7 +13,7 @@ from app.api.dependencies import (
 )
 from app.models import User
 from app.models.enums import UserRole
-from app.modules import MODULE_ADMIN
+from app.modules import MODULE_ADMIN, MODULE_CALENDAR
 from app.schemas.modules import (
     CreateParentUserRequest,
     HouseholdModuleAccessResponse,
@@ -62,13 +62,14 @@ def get_my_modules(
 def _household_module_response(
     module, *, enabled: bool
 ) -> HouseholdModuleAccessResponse:
+    pilot_activation_locked = module.key == MODULE_CALENDAR and not enabled
     return HouseholdModuleAccessResponse(
         key=module.key,
         name=module.name,
         description=module.description,
-        can_manage=True,
+        can_manage=not pilot_activation_locked,
         enabled=enabled,
-        can_disable=module.key != MODULE_ADMIN,
+        can_disable=module.key != MODULE_ADMIN and not pilot_activation_locked,
     )
 
 
@@ -93,6 +94,11 @@ def set_household_module_access(
     current_user: User = Depends(_require_admin_module_manage),
     session: Session = Depends(get_db_session),
 ) -> HouseholdModuleAccessResponse:
+    if module_key == MODULE_CALENDAR and payload.enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Calendar activation is restricted to the controlled pilot.",
+        )
     previous = dict(
         (module.key, enabled)
         for module, enabled in _service.list_household_access(

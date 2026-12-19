@@ -20,6 +20,21 @@ jest.mock(
   "react-native-safe-area-context",
   () => require("react-native-safe-area-context/jest/mock").default,
 );
+jest.mock(
+  "expo-audio",
+  () => ({
+    createAudioPlayer: jest.fn(() => ({
+      pause: jest.fn(),
+      play: jest.fn(),
+      remove: jest.fn(),
+      seekTo: jest.fn(() => Promise.resolve()),
+      volume: 1,
+    })),
+    setAudioModeAsync: jest.fn(() => Promise.resolve()),
+    setIsAudioActiveAsync: jest.fn(() => Promise.resolve()),
+  }),
+  { virtual: true },
+);
 jest.mock("./hooks/useModules");
 jest.mock("./hooks/useSessionBootstrap");
 jest.mock("./features/notifications/lib/useNativePush", () => ({

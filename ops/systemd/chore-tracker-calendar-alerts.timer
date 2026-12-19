@@ -1,0 +1,12 @@
+[Unit]
+Description=Run Family Manager Calendar due pass every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+Persistent=true
+AccuracySec=1s
+RandomizedDelaySec=5s
+Unit=chore-tracker-calendar-alerts.service
+
+[Install]
+WantedBy=timers.target

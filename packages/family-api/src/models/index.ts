@@ -1,6 +1,7 @@
 export type * from "./account";
 export type * from "./auth";
 export type * from "./children";
+export * from "./calendar";
 export type * from "./chores";
 export type * from "./common";
 export type * from "./finance";

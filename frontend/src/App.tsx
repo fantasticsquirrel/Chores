@@ -1,4 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import {
   Navigate,
   NavLink,
@@ -8,7 +15,6 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-
 
 import { ParentDashboardPage } from "./pages/ParentDashboardPage";
 import { ParentChildrenPage } from "./pages/ParentChildrenPage";
@@ -29,10 +35,16 @@ import {
   RecipeOrganizerPage,
 } from "./pages/RecipeOrganizerPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
+import { CalendarPage } from "./pages/CalendarPage";
+import { CalendarDisplayPage } from "./pages/CalendarDisplayPage";
 import { AuthProvider } from "./auth/AuthContext";
 import { useAuth } from "./auth/useAuth";
 import { type UserRole, apiClient } from "./api";
 import { formatApiError } from "./lib/errors";
+import {
+  notificationLandingId,
+  notificationLandingStateId,
+} from "./features/notifications/calendarInbox";
 import {
   getWebModuleDestination,
   hasWebModuleGuard,
@@ -43,11 +55,21 @@ import { Button, Card, InlineNotice } from "./ui";
 
 import { ThemePicker, ThemeProvider } from "./theme";
 
-const OpsApp = lazy(() => import("./ops/OpsApp").then(({ OpsApp }) => ({ default: OpsApp })));
-const FamilyTreePage = lazy(() => import("./pages/FamilyTreePage").then(({ FamilyTreePage }) => ({ default: FamilyTreePage })));
+const OpsApp = lazy(() =>
+  import("./ops/OpsApp").then(({ OpsApp }) => ({ default: OpsApp })),
+);
+const FamilyTreePage = lazy(() =>
+  import("./pages/FamilyTreePage").then(({ FamilyTreePage }) => ({
+    default: FamilyTreePage,
+  })),
+);
 
 function TreeRoute() {
-  return <Suspense fallback={<p role="status">Opening Family Tree…</p>}><FamilyTreePage /></Suspense>;
+  return (
+    <Suspense fallback={<p role="status">Opening Family Tree…</p>}>
+      <FamilyTreePage />
+    </Suspense>
+  );
 }
 
 // Learning graphics are loaded only after entering the module, not on chore routes.
@@ -120,12 +142,20 @@ const navItems: NavItem[] = [
     to: "/notifications",
     label: "Notifications",
     roles: ["PARENT_ADMIN", "PARENT", "CHILD"],
-    moduleKey: "chores",
   },
 ];
 
-function getDefaultRouteForRole(role: UserRole): string {
-  return role === "CHILD" ? "/child/today" : "/parent/dashboard";
+function getDefaultRouteForRole(
+  role: UserRole,
+  moduleKeys: string[] = [],
+): string {
+  return role === "CHILD"
+    ? moduleKeys.includes("chores")
+      ? "/child/today"
+      : moduleKeys.includes("calendar")
+        ? "/calendar"
+        : "/account"
+    : "/parent/dashboard";
 }
 
 function RouteCard({ title, description }: RouteCardProps): ReactElement {
@@ -148,6 +178,13 @@ function NotFoundPage(): ReactElement {
 
 function ProtectedRoute(): ReactElement {
   const { status, user } = useAuth();
+  const location = useLocation();
+  const notificationId =
+    location.pathname === "/notifications"
+      ? notificationLandingId(location.search)
+      : null;
+  const loginState =
+    notificationId === null ? undefined : { notificationId };
 
   if (status === "loading") {
     return (
@@ -159,11 +196,11 @@ function ProtectedRoute(): ReactElement {
   }
 
   if (status === "anonymous") {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={loginState} />;
   }
 
   if (user === null) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={loginState} />;
   }
 
   return <Outlet />;
@@ -174,7 +211,9 @@ type PublicEntryRouteProps = {
 };
 
 function PublicEntryRoute({ login }: PublicEntryRouteProps): ReactElement {
-  const { status, user } = useAuth();
+  const { status, user, moduleKeys } = useAuth();
+  const location = useLocation();
+  const notificationId = notificationLandingStateId(location.state);
 
   if (status === "loading") {
     return (
@@ -186,7 +225,18 @@ function PublicEntryRoute({ login }: PublicEntryRouteProps): ReactElement {
   }
 
   if (status === "authenticated" && user !== null) {
-    return <Navigate to={getDefaultRouteForRole(user.role)} replace />;
+    if (login && notificationId !== null) {
+      return (
+        <Navigate
+          to="/notifications"
+          replace
+          state={{ notificationId }}
+        />
+      );
+    }
+    return (
+      <Navigate to={getDefaultRouteForRole(user.role, moduleKeys)} replace />
+    );
   }
 
   return login ? <LoginPage /> : <Navigate to="/login" replace />;
@@ -199,14 +249,16 @@ type RoleProtectedRouteProps = {
 function RoleProtectedRoute({
   allowedRoles,
 }: RoleProtectedRouteProps): ReactElement {
-  const { status, user } = useAuth();
+  const { status, user, moduleKeys } = useAuth();
 
   if (status !== "authenticated" || user === null) {
     return <Navigate to="/login" replace />;
   }
 
   if (!allowedRoles.includes(user.role)) {
-    return <Navigate to={getDefaultRouteForRole(user.role)} replace />;
+    return (
+      <Navigate to={getDefaultRouteForRole(user.role, moduleKeys)} replace />
+    );
   }
 
   return <Outlet />;
@@ -285,7 +337,7 @@ function AppShell(): ReactElement {
       : [];
 
   useEffect(() => {
-    if (status !== "authenticated" || !moduleKeys.includes("chores")) {
+    if (status !== "authenticated") {
       setUnreadNotifications(0);
       return;
     }
@@ -361,13 +413,17 @@ function AppShell(): ReactElement {
                   {loggingOut ? "Logging Out..." : "Log Out"}
                 </Button>
               ) : null}
-              <details className="mobile-more" ref={moreRef} onKeyDown={(event) => {
-                if (event.key === "Escape" && moreRef.current?.open) {
-                  event.preventDefault();
-                  moreRef.current.open = false;
-                  moreRef.current.querySelector("summary")?.focus();
-                }
-              }}>
+              <details
+                className="mobile-more"
+                ref={moreRef}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && moreRef.current?.open) {
+                    event.preventDefault();
+                    moreRef.current.open = false;
+                    moreRef.current.querySelector("summary")?.focus();
+                  }
+                }}
+              >
                 <summary>More</summary>
                 <div className="mobile-more-panel">
                   {visibleNavItems.slice(3).map((item) => (
@@ -400,7 +456,9 @@ function AppShell(): ReactElement {
             </InlineNotice>
           ) : null}
           <main className="content-grid" ref={mainRef} tabIndex={-1}>
-            <Outlet key={`${user?.household_id ?? "none"}:${user?.id ?? "none"}`} />
+            <Outlet
+              key={`${user?.household_id ?? "none"}:${user?.id ?? "none"}`}
+            />
           </main>
         </div>
       </div>
@@ -410,8 +468,12 @@ function AppShell(): ReactElement {
 
 export default function App(): ReactElement {
   const { pathname } = useLocation();
-  return pathname === "/ops" || pathname.startsWith("/ops/") ? (
-    <Suspense fallback={<p role="status">Opening operations…</p>}><OpsApp /></Suspense>
+  return pathname === "/calendar/display" ? (
+    <CalendarDisplayPage />
+  ) : pathname === "/ops" || pathname.startsWith("/ops/") ? (
+    <Suspense fallback={<p role="status">Opening operations…</p>}>
+      <OpsApp />
+    </Suspense>
   ) : (
     <HouseholdApp />
   );
@@ -475,6 +537,17 @@ function HouseholdApp(): ReactElement {
               <Route path="/account/security" element={<AccountPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route
+                element={
+                  <ModuleProtectedRoute moduleKey="calendar" interactiveView />
+                }
+              >
+                <Route path="/calendar" element={<CalendarPage />} />
+                <Route
+                  path="/calendar/displays/pair"
+                  element={<Navigate to="/calendar?display=pair" replace />}
+                />
+              </Route>
+              <Route
                 path="/chore/account/security"
                 element={<Navigate to="/account/security" replace />}
               />
@@ -517,7 +590,11 @@ function HouseholdApp(): ReactElement {
                     element={<HomeschoolPage />}
                   />
                 </Route>
-                <Route element={<ModuleProtectedRoute moduleKey="recipes" interactiveView />}>
+                <Route
+                  element={
+                    <ModuleProtectedRoute moduleKey="recipes" interactiveView />
+                  }
+                >
                   <Route
                     path={getWebModuleDestination("recipes")}
                     element={<RecipeOrganizerPage />}
@@ -554,12 +631,7 @@ function HouseholdApp(): ReactElement {
                 </Route>
                 <Route
                   path="/child/calendar"
-                  element={
-                    <RouteCard
-                      title="Calendar Unavailable"
-                      description="The child calendar is not available."
-                    />
-                  }
+                  element={<Navigate to="/calendar" replace />}
                 />
               </Route>
               <Route path="*" element={<NotFoundPage />} />

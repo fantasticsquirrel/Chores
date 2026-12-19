@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Household, Notification, NotificationDeliveryAttempt, PushSubscription, User
 from app.security.outbound_urls import UnsafeOutboundUrl, validate_push_endpoint
-from app.services.notification_preferences import get_user_notification_settings, quiet_hours_end
+from app.services.notification_preferences import get_user_notification_settings, notification_channel_enabled, quiet_hours_end
 
 PUSH_TIMEOUT_SECONDS = 5
 MAX_PUSH_ATTEMPTS = 3
@@ -24,6 +24,14 @@ def _utc_now() -> datetime:
 
 def _db_datetime(value: datetime) -> datetime:
     return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo else value
+
+
+def generic_push_payload(notification: Notification) -> dict[str, Any]:
+    return {
+        "title": "Family Manager",
+        "body": "You have a new notification.",
+        "data": {"notification_id": notification.id, "module_key": notification.module_key},
+    }
 
 
 def enqueue_push_delivery_attempts(session: Session, notification: Notification) -> None:
@@ -168,9 +176,37 @@ def process_pending_push_deliveries(
                 attempt.status = "dead"
                 counts["dead"] = counts.get("dead", 0) + 1
                 continue
+            if (
+                notification.module_key == "calendar"
+                or notification.category == "calendar_conflict"
+            ):
+                from app.services.calendar.alert_authorization import calendar_notification_delivery_authorized
+                if not calendar_notification_delivery_authorized(
+                    session,
+                    notification=notification,
+                    user=user,
+                    channel="browser_push",
+                ):
+                    attempt.status = "disabled"
+                    counts["disabled"] = counts.get("disabled", 0) + 1
+                    continue
+            if notification.expires_at is not None and _db_datetime(notification.expires_at) <= current_db:
+                attempt.status = "expired"
+                attempt.attempted_at = current_db
+                counts["expired"] = counts.get("expired", 0) + 1
+                continue
             user_settings = get_user_notification_settings(session, user.id).get(notification.module_key, {})
+            if not notification_channel_enabled(user_settings, "browser_push"):
+                attempt.status = "disabled"
+                counts["disabled"] = counts.get("disabled", 0) + 1
+                continue
             quiet_until = quiet_hours_end(current, household.timezone, user_settings)
             if quiet_until is not None:
+                if notification.expires_at is not None and _db_datetime(quiet_until) >= _db_datetime(notification.expires_at):
+                    attempt.status = "expired"
+                    attempt.attempted_at = current_db
+                    counts["expired"] = counts.get("expired", 0) + 1
+                    continue
                 attempt.status = "retry"
                 attempt.attempted_at = _db_datetime(quiet_until)
                 attempt.error_message = f"attempts={_attempt_count(attempt)};quiet-hours"
@@ -183,9 +219,7 @@ def process_pending_push_deliveries(
                         "endpoint": subscription.endpoint,
                         "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
                     },
-                    data=json.dumps(
-                        {"title": notification.title, "body": notification.body, "link_url": notification.link_url}
-                    )[:4096],
+                    data=json.dumps(generic_push_payload(notification), separators=(",", ":"))[:4096],
                     vapid_private_key=_private_key(),
                     vapid_claims={"sub": get_settings().push_vapid_claims_sub},
                     timeout=PUSH_TIMEOUT_SECONDS,
@@ -229,5 +263,6 @@ __all__ = [
     "MAX_PUSH_ATTEMPTS",
     "PUSH_TIMEOUT_SECONDS",
     "enqueue_push_delivery_attempts",
+    "generic_push_payload",
     "process_pending_push_deliveries",
 ]

@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./client-core": "./src/client-core.ts",
+    "./calendar-helpers": "./src/calendar-helpers.ts",
     "./endpoints": "./src/endpoints/index.ts",
     "./endpoints/*": "./src/endpoints/*.ts",
     "./finance": "./src/finance.ts",

@@ -33,7 +33,7 @@ def test_database_requests_queue_without_blocking_health_or_leaking_slots(
         raise HTTPException(409, "test conflict")
 
     async def exercise():
-        async with httpx.AsyncClient(
+        async with app.router.lifespan_context(app), httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
             requests = [

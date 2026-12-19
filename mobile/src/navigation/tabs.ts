@@ -21,6 +21,8 @@ export function buildNavigationLayout(
   modules: FamilyModule[],
 ): NavigationLayout {
   if (!isParentRole(role)) {
+    const calendarEnabled = hasModule(modules, "calendar");
+    const choresEnabled = hasModule(modules, "chores");
     const discovery: NavigationItem[] = hasModule(modules, "discovery-lab")
       ? [
           {
@@ -29,14 +31,30 @@ export function buildNavigationLayout(
           },
         ]
       : [];
-    if (!hasModule(modules, "chores")) {
+    if (!choresEnabled) {
+      if (!calendarEnabled) {
+        return {
+          primary: [...discovery, { key: "account", label: "Account" }],
+          overflow: [],
+        };
+      }
+      const overflow = calendarEnabled
+        ? [...discovery, { key: "notifications", label: "Notifications" } as NavigationItem]
+        : discovery;
       return {
-        primary: [...discovery, { key: "account", label: "Account" }],
-        overflow: [],
+        primary: [
+          { key: "calendar", label: getMobileModule("calendar").label },
+          { key: "account", label: "Account" },
+          ...(overflow.length > 0 ? [{ key: "more", label: "More" } as const] : []),
+        ],
+        overflow,
       };
     }
     return {
       primary: [
+        ...(calendarEnabled
+          ? [{ key: "calendar", label: getMobileModule("calendar").label } as NavigationItem]
+          : []),
         { key: "today", label: "Today" },
         { key: "money", label: "My Money" },
         { key: "account", label: "Account" },
@@ -51,8 +69,13 @@ export function buildNavigationLayout(
 
   const choresEnabled = hasModule(modules, "chores");
   const homeschoolEnabled = hasModule(modules, "homeschool");
+  const calendarEnabled = hasModule(modules, "calendar");
   const primary: PrimaryNavigationItem[] = [{ key: "home", label: "Home" }];
   const overflow: NavigationItem[] = [];
+
+  if (calendarEnabled) {
+    primary.push({ key: "calendar", label: getMobileModule("calendar").label });
+  }
 
   if (choresEnabled) {
     primary.push({ key: "chores", label: getMobileModule("chores").label });
@@ -71,6 +94,9 @@ export function buildNavigationLayout(
   if (choresEnabled) {
     overflow.push({ key: "review", label: "Review" });
     overflow.push({ key: "money", label: "Money" });
+  }
+
+  if (choresEnabled || calendarEnabled) {
     overflow.push({ key: "notifications", label: "Notifications" });
   }
 

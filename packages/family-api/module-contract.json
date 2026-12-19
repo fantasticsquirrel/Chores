@@ -121,6 +121,36 @@
         }
       }
     },
+    "calendar": {
+      "key": "calendar",
+      "name": "Calendar",
+      "description": "Shared family schedules, personal plans, requests, reminders, and displays.",
+      "labels": {
+        "web": "Calendar",
+        "mobile": "Calendar"
+      },
+      "default_grants": {
+        "PARENT_ADMIN": true,
+        "PARENT": true,
+        "CHILD": true
+      },
+      "platforms": {
+        "web": {
+          "supported": true,
+          "destination": "/calendar",
+          "roles": ["PARENT_ADMIN", "PARENT", "CHILD"],
+          "navigation": true,
+          "dashboard": true
+        },
+        "mobile": {
+          "supported": true,
+          "destination": "calendar",
+          "roles": ["PARENT_ADMIN", "PARENT", "CHILD"],
+          "navigation": true,
+          "dashboard": true
+        }
+      }
+    },
     "family-tree": {
       "key": "family-tree",
       "name": "Family Tree",

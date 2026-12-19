@@ -39,6 +39,17 @@ class JsonOnlyClient extends FamilyApiClientCore {
   download() {
     return this.getBinary("/test/download");
   }
+  postDownload() {
+    return this.postBinary("/test/download", { operation_id: "op" });
+  }
+  publicJson() {
+    return this.postPublic("/test/public", { challenge: "secret" });
+  }
+  publicDownload() {
+    return this.postPublicBinary("/test/public.svg", {
+      origin: "https://example.test",
+    });
+  }
   cancel() {
     return this.deleteWithResponse<unknown>("/test/cancel");
   }
@@ -64,6 +75,16 @@ describe("shared API client mechanics", () => {
         detail: { code: "another_code", message: detail.message },
       }),
     ).toEqual({ code: "another_code", message: detail.message });
+  });
+
+  it("extracts the Calendar wire error envelope", () => {
+    const error = {
+      code: "conflict_changed",
+      message: "Availability changed.",
+      field_errors: [{ field: "time.start", code: "busy", message: "Busy" }],
+    };
+    expect(extractDomainError({ error })).toEqual(error);
+    expect(extractErrorDetail({ error }, "Conflict")).toBe(error.message);
   });
 
   it.each([
@@ -128,6 +149,15 @@ describe("shared API client mechanics", () => {
     );
     await expect(client.download()).rejects.toThrow(
       "Binary transport is not supported.",
+    );
+    await expect(client.postDownload()).rejects.toThrow(
+      "POST binary transport is not supported.",
+    );
+    await expect(client.publicJson()).rejects.toThrow(
+      "Public JSON transport is not supported.",
+    );
+    await expect(client.publicDownload()).rejects.toThrow(
+      "Public binary transport is not supported.",
     );
     await expect(client.cancel()).rejects.toThrow(
       "Response DELETE transport is not supported.",

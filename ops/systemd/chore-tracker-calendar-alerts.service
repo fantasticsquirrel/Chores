@@ -1,0 +1,15 @@
+[Unit]
+Description=Queue due Family Manager Calendar alerts
+After=network.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/ralph-projects/chore_tracking/backend
+EnvironmentFile=/etc/chore-tracker/chore-tracker.env
+ExecStart=/var/ralph-projects/chore_tracking/.venv/bin/python -m scripts.run_calendar_alerts_due
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/ralph-projects/chore_tracking/data

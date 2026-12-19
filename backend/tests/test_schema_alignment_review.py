@@ -9,6 +9,7 @@ from sqlalchemy import inspect, text
 from app.config import get_settings
 from app.db import Base, get_engine
 from app.models import ALL_MODELS
+from calendar_schema_assertions import EXPECTED_MODULE_DEFINITIONS
 
 
 def cfg():
@@ -49,10 +50,19 @@ def test_unfiltered_migration_parity_and_existing_rows(tmp_path,monkeypatch,prev
             for table, expected in rows.items():
                 current = list(c.execute(text(f'SELECT * FROM "{table}"')).tuples())
                 if table == "modules":
-                    assert [row for row in current if row[0] != "discovery-lab"] == expected
-                    assert [row for row in current if row[0] == "discovery-lab"] == [("discovery-lab", "Discovery Lab", "Interactive explorations with parent-controlled learning access.", 1)]
+                    assert [row for row in current if row[0] not in EXPECTED_MODULE_DEFINITIONS] == expected
+                    additions = [row for row in current if row[0] in EXPECTED_MODULE_DEFINITIONS]
+                    assert len(additions) == len(EXPECTED_MODULE_DEFINITIONS)
+                    assert {
+                        row[0]: (row[1], row[2], row[3]) for row in additions
+                    } == EXPECTED_MODULE_DEFINITIONS
                 elif table == "household_module_access":
-                    assert [row for row in current if row[1] != "discovery-lab"] == expected
-                    assert [(row[0], row[1], row[2]) for row in current if row[1] == "discovery-lab"] == [(901, "discovery-lab", 0)]
+                    assert [row for row in current if row[1] not in EXPECTED_MODULE_DEFINITIONS] == expected
+                    additions = [row for row in current if row[1] in EXPECTED_MODULE_DEFINITIONS]
+                    assert len(additions) == len(EXPECTED_MODULE_DEFINITIONS)
+                    assert {(row[0], row[1], row[2]) for row in additions} == {
+                        (901, module_key, 0)
+                        for module_key in EXPECTED_MODULE_DEFINITIONS
+                    }
                 else:
                     assert current == expected, table

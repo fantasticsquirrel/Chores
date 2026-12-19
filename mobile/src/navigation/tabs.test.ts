@@ -37,6 +37,20 @@ describe("buildNavigationLayout", () => {
       navigationDestinations(buildNavigationLayout("CHILD", [])),
     ).not.toContain("discovery-lab");
   });
+  it("keeps Calendar and the inbox reachable for both roles when Chores is off", () => {
+    const child = navigationDestinations(
+      buildNavigationLayout("CHILD", modules("calendar")),
+    );
+    const parent = navigationDestinations(
+      buildNavigationLayout("PARENT", modules("calendar")),
+    );
+
+    expect(child).toContain("calendar");
+    expect(child).toContain("notifications");
+    expect(child).not.toContain("today");
+    expect(parent).toContain("calendar");
+    expect(parent).toContain("notifications");
+  });
   it("gives children Today, allowance history, and Account", () => {
     const layout = buildNavigationLayout(
       "CHILD",

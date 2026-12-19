@@ -4,14 +4,15 @@ import type { AuthSessionResponse, FamilyModule } from "../../../api/models";
 import type { AppTab } from "../../../navigation/types";
 import { NativePushController, type NativePushState } from "./nativePushController";
 import { loadNativePushRuntime } from "./nativePushRuntime";
+import type { RelatedNavigationContext } from "./relatedTab";
 export interface NativePushBinding {
   state: NativePushState;
-  enable(): void;
+  enable(moduleKey?: string): void;
   disable(): void;
   refresh(): void;
 }
 const initial: NativePushState = {status: "loading", busy: false, hasRegistration: false, message: "Checking device notifications..."};
-export function useNativePush(session: AuthSessionResponse | null, modules: FamilyModule[], onNavigate: (tab: AppTab) => void): NativePushBinding {
+export function useNativePush(session: AuthSessionResponse | null, modules: FamilyModule[], onNavigate: (tab: AppTab, context?: RelatedNavigationContext) => void): NativePushBinding {
   const latest = useRef({session, modules, onNavigate});
   latest.current = {session, modules, onNavigate};
   const controller = useRef<NativePushController | null>(null);
@@ -22,7 +23,11 @@ export function useNativePush(session: AuthSessionResponse | null, modules: Fami
     const current = () => mounted && latest.current.session === session;
     const owner = new NativePushController({ api: apiClient, session, modules: () => latest.current.modules, loadRuntime: loadNativePushRuntime,
       onState: state => { if (current()) setSnapshot({actor: session, state}); },
-      onNavigate: tab => { if (current()) latest.current.onNavigate(tab); },
+      onNavigate: (tab, context) => {
+        if (!current()) return;
+        if (context) latest.current.onNavigate(tab, context);
+        else latest.current.onNavigate(tab);
+      },
     });
     controller.current = owner;
     void owner.start();
@@ -30,7 +35,7 @@ export function useNativePush(session: AuthSessionResponse | null, modules: Fami
   }, [session]);
   return {
     state: snapshot?.actor === session ? snapshot.state : initial,
-    enable: () => { void controller.current?.enable(); },
+    enable: (moduleKey) => { void controller.current?.enable(moduleKey); },
     disable: () => { void controller.current?.disable(); },
     refresh: () => { void controller.current?.refresh(); },
   };

@@ -52,7 +52,13 @@ export function useHouseholdModules({
   }, [loadModules]);
 
   async function toggleModule(module: HouseholdModuleAccess): Promise<void> {
-    if (module.key === "admin" || !module.can_disable) {
+    const pilotActivationLocked =
+      module.key === "calendar" && !module.enabled;
+    if (
+      module.key === "admin" ||
+      !module.can_disable ||
+      pilotActivationLocked
+    ) {
       return;
     }
 

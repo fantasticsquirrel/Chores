@@ -17,6 +17,7 @@ class NotificationResponse(BaseModel):
     read_at: datetime | None
     created_at: datetime
     expires_at: datetime | None
+    link_metadata: dict[str, Any] | None = None
 
 
 class NotificationListResponse(BaseModel):
@@ -34,6 +35,18 @@ class NotificationSettingUpdate(BaseModel):
     approval_notifications_enabled: bool | None = None
     quiet_hours_start: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
     quiet_hours_end: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    browser_push_enabled: bool | None = None
+    native_push_enabled: bool | None = None
+    invitations: bool | None = None
+    upcoming: bool | None = None
+    request_decisions: bool | None = None
+    changes: bool | None = None
+    cancellations: bool | None = None
+    conflict_alerts: bool | None = None
+    morning_digest: bool | None = None
+    weekly_digest: bool | None = None
+    quiet_hours_enabled: bool | None = None
+    quiet_hours_timezone: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class NotificationSettingResponse(BaseModel):

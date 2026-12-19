@@ -6,6 +6,13 @@ import { familyModules } from "../modules/registry";
 import { AuthContext, type AuthContextValue, type AuthStatus } from "./context";
 
 const FAMILY_TREE_KEY = "family-tree";
+const CALENDAR_KEY = "calendar";
+const DISCOVERY_LAB_KEY = "discovery-lab";
+const DISCOVERY_REQUIRED_KEYS = new Set([
+  FAMILY_TREE_KEY,
+  CALENDAR_KEY,
+  DISCOVERY_LAB_KEY,
+]);
 
 type AuthProviderProps = {
   children: ReactNode;
@@ -130,11 +137,13 @@ export function AuthProvider({ children }: AuthProviderProps): ReactElement {
       setManageableModuleKeys(loaded.manageableModuleKeys);
     } catch (error: unknown) {
       if (ownsDiscovery()) {
-        // Preserve legacy modules, but never present failed genealogy discovery
-        // as authoritative. Keep rejection observable so callers can show retry.
-        setModuleKeys((keys) => keys.filter((key) => key !== FAMILY_TREE_KEY));
+        // Preserve legacy modules, but clear access that is authoritative only
+        // after discovery. Keep rejection observable so callers can show retry.
+        setModuleKeys((keys) =>
+          keys.filter((key) => !DISCOVERY_REQUIRED_KEYS.has(key)),
+        );
         setManageableModuleKeys((keys) =>
-          keys.filter((key) => key !== FAMILY_TREE_KEY),
+          keys.filter((key) => !DISCOVERY_REQUIRED_KEYS.has(key)),
         );
       }
       throw error;
@@ -173,7 +182,8 @@ function getFallbackModuleKeys(user: AuthUser): string[] {
   return familyModules
     .filter(
       (module) =>
-        module.key !== FAMILY_TREE_KEY && module.roles.includes(user.role),
+        !DISCOVERY_REQUIRED_KEYS.has(module.key) &&
+        module.roles.includes(user.role),
     )
     .map((module) => module.key);
 }
@@ -199,7 +209,7 @@ function getDiscoveredModuleAccess(
     moduleKeys: modules.map((module) => module.key),
     manageableModuleKeys: modules
       .filter((module) =>
-        module.key === FAMILY_TREE_KEY
+        DISCOVERY_REQUIRED_KEYS.has(module.key)
           ? module.can_manage === true
           : module.can_manage !== false,
       )

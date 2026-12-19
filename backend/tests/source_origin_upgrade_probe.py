@@ -114,6 +114,12 @@ def add_explicit_histories(c, directory):
 def verify(directory, start):
     from fastapi.testclient import TestClient
     from app.main import create_app
+    from calendar_schema_assertions import (
+        APPROVED_HEAD_ADDITIVE_TABLES,
+        CALENDAR_TABLES_THROUGH_0041,
+        assert_exact_calendar_inventory,
+        assert_exact_head_catalog_additions,
+    )
     info = json.loads((directory / 'info.json').read_text())
     # Snapshot at 26 permits strict unchanged DDL/all operational values even
     # for the fresh predecessor path. 27 is genuinely populated before 28.
@@ -133,10 +139,11 @@ def verify(directory, start):
     before = snapshot()
     command.upgrade(cfg(), '20261013_0028')
     after = snapshot()
-    # The current test API creates all registered metadata at its 0026 setup,
-    # including the four retained tables and Discovery Lab. Preserve the 82-table
-    # snapshot at the historical 0028 repair boundary, not a stale 71 count.
-    assert len(before) == 82 and before.keys() == after.keys()
+    # Current create_all adds the exact 32-table Calendar inventory to the
+    # immutable 82-table non-Calendar baseline before the 0028 repair runs.
+    assert len(before) == 114 and before.keys() == after.keys()
+    assert_exact_calendar_inventory(before)
+    assert len(set(before) - CALENDAR_TABLES_THROUGH_0041) == 82
     for table, old in before.items():
         if table != 'family_tree_other_names':
             assert old == after[table], table
@@ -147,27 +154,19 @@ def verify(directory, start):
     command.upgrade(cfg(), 'head')
     newest = snapshot()
     retained = {'homeschool_courses', 'homeschool_lessons', 'homeschool_course_assignments', 'homeschool_lesson_progress'}
-    assert set(newest) == set(after) | retained | {"discovery_exploration_access", "discovery_packages", "discovery_package_versions", "discovery_package_grants", "household_payment_settings", "plan_rates", "discovery_completions"}
+    assert set(newest) == set(after) | APPROVED_HEAD_ADDITIVE_TABLES
+    assert_exact_calendar_inventory(newest)
+    assert_exact_head_catalog_additions(after, newest)
     for table, old in after.items():
         if table in {"modules", "household_module_access"}:
-            assert newest[table]['ddl'] == old['ddl'], table
-            assert newest[table]['columns'] == old['columns'], table
-            assert all(row in newest[table]['rows'] for row in old['rows']), table
-            added = [row for row in newest[table]['rows'] if row not in old['rows']]
-            records = [dict(zip(old['columns'], row)) for row in added]
-            if table == 'household_module_access':
-                household_ids = {dict(zip(after['households']['columns'], row))['id'] for row in after['households']['rows']}
-                existing_ids = {dict(zip(old['columns'], row))['household_id'] for row in old['rows'] if dict(zip(old['columns'], row))['module_key'] == 'discovery-lab'}
-                assert {row['household_id'] for row in records} == household_ids - existing_ids
-                assert all(row['module_key'] == 'discovery-lab' and row['enabled'] == 0 for row in records)
-            else:
-                assert len(records) <= 1
-                assert all(row['key'] == 'discovery-lab' and row['enabled'] == 1 for row in records)
+            continue
         else:
             assert newest[table] == old, table
     for table in ('discovery_exploration_access', 'discovery_packages', 'discovery_package_versions', 'discovery_package_grants'):
         assert newest[table]['rows'] == []
     for table in retained:
+        assert newest[table]['rows'] == []
+    for table in CALENDAR_TABLES_THROUGH_0041:
         assert newest[table]['rows'] == []
     command.check(cfg())
     with sqlite3.connect(os.environ['DATABASE_URL'].removeprefix('sqlite:///')) as db:

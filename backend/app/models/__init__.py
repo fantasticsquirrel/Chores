@@ -30,6 +30,50 @@ from app.models.identity import AuthSession, Child, Household, LoginAttempt, Sec
 from app.models.modules import HouseholdModuleAccess, Module, UserModuleAccess
 from app.models.native_push import NativePushSubscription
 from app.models.notifications import Notification, NotificationDeliveryAttempt, NotificationPreference, PushSubscription
+from app.models.calendar import (
+    CALENDAR_CORE_MODELS,
+    CalendarEvent,
+    CalendarEventGrant,
+    CalendarEventGuest,
+    CalendarEventParticipant,
+    CalendarEventOccurrenceResponse,
+    CalendarEventResource,
+    CalendarEventSourceLink,
+    CalendarEventTransportLeg,
+    CalendarMember,
+    CalendarMemberWindow,
+    CalendarMutationReceipt,
+    CalendarRecurrenceException,
+    CalendarResource,
+    CalendarSavedView,
+)
+from app.models.calendar_requests import (
+    CalendarRequest,
+    CalendarRequestOperation,
+    CalendarRequestRevision,
+)
+from app.models.calendar_alerts import (
+    CalendarAlertOperation,
+    CalendarAlertRefreshState,
+    CalendarNotificationLink,
+    CalendarReminderMute,
+    CalendarReminderPreference,
+    CalendarReminderTrigger,
+)
+from app.models.calendar_display import (
+    CalendarDisplay,
+    CalendarDisplayOperation,
+    CalendarDisplayPairing,
+    CalendarDisplayRateAttempt,
+)
+from app.models.calendar_ics import CALENDAR_ICS_MODELS, CalendarIcsImportPreview
+from app.models.calendar_templates import CALENDAR_TEMPLATE_MODELS, CalendarTemplate
+from app.models.calendar_conflict_scan import (
+    CALENDAR_CONFLICT_SCAN_MODELS,
+    CalendarConflictScanState,
+    CalendarConflictWitness,
+)
+from app.models.calendar_export_consent import CalendarChildExportGrant
 from app.models.platform import PlatformAuditEvent, PlatformSession, PlatformUser, SupportCase, SupportCaseNote
 from app.models.recipes import (
     QuickTemplate,
@@ -67,7 +111,21 @@ from app.models.family_tree import (
     FamilyTreeMutationReceipt,
 )
 
-ALL_MODELS = (*FAMILY_TREE_MODELS,
+ALL_MODELS = (*FAMILY_TREE_MODELS, *CALENDAR_CORE_MODELS, *CALENDAR_ICS_MODELS, *CALENDAR_TEMPLATE_MODELS, *CALENDAR_CONFLICT_SCAN_MODELS,
+    CalendarChildExportGrant,
+    CalendarRequest,
+    CalendarRequestRevision,
+    CalendarRequestOperation,
+    CalendarReminderPreference,
+    CalendarReminderMute,
+    CalendarReminderTrigger,
+    CalendarNotificationLink,
+    CalendarAlertOperation,
+    CalendarAlertRefreshState,
+    CalendarDisplay,
+    CalendarDisplayPairing,
+    CalendarDisplayOperation,
+    CalendarDisplayRateAttempt,
     DiscoveryExplorationAccess,
     DiscoveryCompletion,
     DiscoveryPackage,

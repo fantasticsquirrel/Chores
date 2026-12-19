@@ -10,6 +10,7 @@ import { ActionButton } from "../../components/ActionButton";
 import { FieldLabel } from "../../components/FieldLabel";
 import { SectionCard } from "../../components/SectionCard";
 import { homeschoolStyles } from "../../features/homeschool/styles";
+import type { HomeschoolPlannedEvent } from "../../features/homeschool/lib/plannedCalendar";
 import { cardStyles } from "../../styles/cards";
 import { formStyles } from "../../styles/forms";
 import { shellStyles } from "../../styles/shell";
@@ -28,6 +29,7 @@ export function HomeschoolCalendarScreen({
   selectedChildComments,
   selectedChildId,
   selectedDate,
+  plannedEvents,
   subjects,
   onChildChange,
   onDateSelect,
@@ -38,6 +40,7 @@ export function HomeschoolCalendarScreen({
   onMonthChange,
   onOpenAttendance,
   onOpenComments,
+  onOpenPlannedEvent,
 }: {
   activeChildren: Child[];
   calendarYearMonth: string;
@@ -45,6 +48,7 @@ export function HomeschoolCalendarScreen({
   selectedChildComments: HomeschoolDayComment[];
   selectedChildId: number | null;
   selectedDate: string;
+  plannedEvents: HomeschoolPlannedEvent[];
   subjects: HomeschoolSubject[];
   onChildChange: (childId: number) => void;
   onDateSelect: (date: string) => void;
@@ -55,6 +59,7 @@ export function HomeschoolCalendarScreen({
   onMonthChange: (yearMonth: string) => void;
   onOpenAttendance: () => void;
   onOpenComments: () => void;
+  onOpenPlannedEvent: (plan: HomeschoolPlannedEvent) => void;
 }) {
   const subjectLookup = new Map(
     subjects.map((subject) => [subject.id, subject]),
@@ -155,10 +160,13 @@ export function HomeschoolCalendarScreen({
         <View style={homeschoolStyles.calendarGrid}>
           {daySummaries.map((day) => {
             const selected = day.iso === selectedDate;
+            const planCount = plannedEvents.filter(
+              (plan) => plan.date === day.iso,
+            ).length;
             return (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Record attendance for ${day.iso}`}
+                accessibilityLabel={`Record attendance for ${day.iso}${planCount > 0 ? `, ${planCount} planned` : ""}`}
                 disabled={selectedChildId === null}
                 key={day.iso}
                 onPress={() => onDateSelect(day.iso)}
@@ -197,11 +205,42 @@ export function HomeschoolCalendarScreen({
                     ))}
                   </View>
                 ) : null}
+                {planCount > 0 ? (
+                  <Text
+                    style={[
+                      homeschoolStyles.calendarPlanMarker,
+                      selected
+                        ? homeschoolStyles.calendarSubjectInitialSelected
+                        : null,
+                    ]}
+                  >
+                    {planCount} planned
+                  </Text>
+                ) : null}
               </Pressable>
             );
           })}
         </View>
       </SectionCard>
+
+      {plannedEvents.length > 0 ? (
+        <SectionCard title="Planned Calendar events">
+          {plannedEvents.map((plan) => (
+            <View
+              key={`${plan.eventId}:${plan.originalOccurrenceKey}:${plan.date}`}
+              style={cardStyles.reviewItem}
+            >
+              <Text style={formStyles.rowMeta}>{plan.date}</Text>
+              <ActionButton
+                compact
+                label={`Planned · ${plan.title}`}
+                onPress={() => onOpenPlannedEvent(plan)}
+                variant="secondary"
+              />
+            </View>
+          ))}
+        </SectionCard>
+      ) : null}
 
       <SectionCard subtitle={selectedDate} title="Day Detail">
         {selectedChildId === null ? (

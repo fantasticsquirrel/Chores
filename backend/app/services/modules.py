@@ -5,7 +5,23 @@ from sqlalchemy.orm import Session
 
 from app.models import HouseholdModuleAccess, Module, User, UserModuleAccess
 from app.models.enums import UserRole
-from app.modules import AVAILABLE_MODULES, DEFAULT_ROLE_MODULES, MODULE_ADMIN, AppModule
+from app.modules import (
+    AVAILABLE_MODULES,
+    DEFAULT_ROLE_MODULES,
+    MODULE_ADMIN,
+    MODULE_CALENDAR,
+    AppModule,
+)
+
+
+HOUSEHOLD_OPT_IN_MODULES = frozenset(
+    {MODULE_CALENDAR, "discovery-lab", "family-tree"}
+)
+
+
+def household_module_default_enabled(module_key: str) -> bool:
+    """Return the authoritative state for an absent household access row."""
+    return module_key not in HOUSEHOLD_OPT_IN_MODULES
 
 
 class ModuleService:
@@ -44,14 +60,15 @@ class ModuleService:
             else:
                 allowed_keys.discard(key)
 
-        # Genealogy is deliberately opt-in, including missing-row and corrupt child grants.
-        if (
-            not household_overrides.get("family-tree", False)
-            or user.role == UserRole.CHILD
-        ):
+        for module_key in HOUSEHOLD_OPT_IN_MODULES:
+            if not household_overrides.get(
+                module_key, household_module_default_enabled(module_key)
+            ):
+                allowed_keys.discard(module_key)
+
+        # Genealogy also remains unavailable to child accounts after opt-in.
+        if user.role == UserRole.CHILD:
             allowed_keys.discard("family-tree")
-        if not household_overrides.get("discovery-lab", False):
-            allowed_keys.discard("discovery-lab")
         return [
             (
                 module,
@@ -137,7 +154,7 @@ class ModuleService:
                 module,
                 module.key in globally_enabled
                 and overrides.get(
-                    module.key, module.key not in {"family-tree", "discovery-lab"}
+                    module.key, household_module_default_enabled(module.key)
                 ),
             )
             for module in AVAILABLE_MODULES
@@ -170,6 +187,14 @@ class ModuleService:
             HouseholdModuleAccess,
             {"household_id": household_id, "module_key": module_key},
         )
+        previously_effective = bool(
+            globally_enabled
+            and (
+                access.enabled
+                if access is not None
+                else household_module_default_enabled(module_key)
+            )
+        )
         if access is None:
             access = HouseholdModuleAccess(
                 household_id=household_id,
@@ -180,6 +205,10 @@ class ModuleService:
         else:
             access.enabled = enabled
         session.flush()
+        if module_key == MODULE_CALENDAR and previously_effective and not enabled:
+            from app.services.calendar.shutdown import shutdown_calendar
+
+            shutdown_calendar(session, household_id=household_id)
         return module, bool(globally_enabled and enabled)
 
     def set_user_access(
@@ -201,6 +230,15 @@ class ModuleService:
             raise ValueError(
                 "Cannot remove admin module access from the last household admin."
             )
+        previously_viewed = False
+        previously_managed = False
+        if module_key == MODULE_CALENDAR:
+            previously_viewed = self.can_access_module(
+                session, target_user, module_key, manage=False
+            )
+            previously_managed = self.can_access_module(
+                session, target_user, module_key, manage=True
+            )
         access = session.get(
             UserModuleAccess, {"user_id": target_user.id, "module_key": module_key}
         )
@@ -216,6 +254,28 @@ class ModuleService:
             access.can_view = can_view
             access.can_manage = can_manage
         session.flush()
+        if module_key == MODULE_CALENDAR:
+            from app.services.calendar.shutdown import shutdown_calendar
+
+            currently_viewed = self.can_access_module(
+                session, target_user, module_key, manage=False
+            )
+            currently_managed = self.can_access_module(
+                session, target_user, module_key, manage=True
+            )
+            if previously_viewed and not currently_viewed:
+                shutdown_calendar(
+                    session,
+                    household_id=target_user.household_id,
+                    user_id=target_user.id,
+                )
+            elif previously_managed and not currently_managed:
+                shutdown_calendar(
+                    session,
+                    household_id=target_user.household_id,
+                    user_id=target_user.id,
+                    displays_only=True,
+                )
         return access
 
     def _is_last_admin_manager(self, session: Session, target_user: User) -> bool:

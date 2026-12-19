@@ -6,6 +6,7 @@ Family Manager is the evolution of Chore Tracker v3: a FastAPI backend and React
 
 - [Family Plus subscriptions](docs/household-payments.md) with web checkout, owner-managed household payment switches, and monthly and annual rate locks
 - [Connected household workflows](docs/family-manager-review.md) for Discovery Lab attendance, parent review and chore rewards
+- [Family Calendar guide](docs/family-calendar.md) for personal and shared plans, availability, attendance links, portability, and paired displays
 
 - Shared household, parent, and child accounts with role-aware route protection
 - Chores module for chore management, child eligible chores, submissions, and parent review/approval

@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, BackHandler, findNodeHandle, Pressable, Text, View } from "react-native";
+import {
+  AccessibilityInfo,
+  BackHandler,
+  findNodeHandle,
+  Pressable,
+  Text,
+  View,
+} from "react-native";
 
 import { apiClient } from "../../api/client";
 import type {
@@ -33,7 +40,10 @@ type HouseholdModuleState = {
   error: string | null;
 };
 
-function hasModule(user: UserModuleAccess, moduleKey: FamilyModuleKey): boolean {
+function hasModule(
+  user: UserModuleAccess,
+  moduleKey: FamilyModuleKey,
+): boolean {
   return user.modules.some((module) => module.key === moduleKey);
 }
 
@@ -97,7 +107,13 @@ export function AdminScreen({
 
   useEffect(() => {
     if (!addingParent) return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => { closeParent(); return true; });
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        closeParent();
+        return true;
+      },
+    );
     return () => subscription.remove();
   }, [addingParent, creatingParent]);
 
@@ -139,7 +155,13 @@ export function AdminScreen({
 
   async function toggleHouseholdModule(module: HouseholdModuleAccess) {
     if (!canManageRef.current) return;
-    if (!module.can_disable || updatingHouseholdModule !== null) {
+    const pilotActivationLocked =
+      module.key === "calendar" && !module.enabled;
+    if (
+      !module.can_disable ||
+      pilotActivationLocked ||
+      updatingHouseholdModule !== null
+    ) {
       return;
     }
 
@@ -258,7 +280,9 @@ export function AdminScreen({
           <ActionButton
             compact
             disabled={state.loading || householdState.loading}
-            label={state.loading || householdState.loading ? "Loading" : "Refresh"}
+            label={
+              state.loading || householdState.loading ? "Loading" : "Refresh"
+            }
             onPress={() => {
               void Promise.all([refresh(), refreshHouseholdModules()]);
             }}
@@ -267,7 +291,12 @@ export function AdminScreen({
         }
       />
       <View ref={addTrigger}>
-        <ActionButton label="Add Parent" requiresManage disabled={creatingParent} onPress={() => setAddingParent(true)} />
+        <ActionButton
+          label="Add Parent"
+          requiresManage
+          disabled={creatingParent}
+          onPress={() => setAddingParent(true)}
+        />
       </View>
       {addingParent ? (
         <CreateParentPanel
@@ -277,187 +306,223 @@ export function AdminScreen({
           creating={creatingParent}
           error={actionError}
           onClose={closeParent}
-          onEmailChange={(value) => { setNewParentEmail(value); setActionError(null); setActionMessage(null); }}
-          onPasswordChange={(value) => { setNewParentPassword(value); setActionError(null); setActionMessage(null); }}
+          onEmailChange={(value) => {
+            setNewParentEmail(value);
+            setActionError(null);
+            setActionMessage(null);
+          }}
+          onPasswordChange={(value) => {
+            setNewParentPassword(value);
+            setActionError(null);
+            setActionMessage(null);
+          }}
           onRoleChange={setNewParentRole}
           onSubmit={createParent}
         />
       ) : null}
-      <View style={addingParent ? { display: "none" } : undefined} accessibilityElementsHidden={addingParent} importantForAccessibility={addingParent ? "no-hide-descendants" : "auto"}>
-      <SectionCard
-        title="Household Modules"
-        subtitle="These settings apply to everyone in your household. Individual access can still be managed below."
+      <View
+        style={addingParent ? { display: "none" } : undefined}
+        accessibilityElementsHidden={addingParent}
+        importantForAccessibility={
+          addingParent ? "no-hide-descendants" : "auto"
+        }
       >
-        {householdState.loading ? (
-          <LoadingRow label="Loading household modules" />
-        ) : null}
-        {!householdState.loading && householdState.error !== null ? (
-          <>
-            <InlineNotice
-              tone="error"
-              message={`Could not load household modules: ${householdState.error}`}
-            />
-            <ActionButton
-              compact
-              label="Retry household modules"
-              onPress={refreshHouseholdModules}
-              variant="secondary"
-            />
-          </>
-        ) : null}
-        {!householdState.loading &&
-        householdState.error === null &&
-        householdState.modules.length === 0 ? (
-          <Text style={shellStyles.mutedText}>No household modules found.</Text>
-        ) : null}
-        {householdState.modules.map((module) => {
-          const disabled =
-            !canManage || !module.can_disable || updatingHouseholdModule !== null;
-          return (
-            <View key={module.key} style={formStyles.selectableRow}>
-              <View style={formStyles.rowMain}>
-                <Text style={formStyles.rowTitle}>{module.name}</Text>
-                <Text style={formStyles.rowMeta}>{module.description}</Text>
-                {!module.can_disable ? (
-                  <Text style={adminStyles.lockedModuleText}>
-                    Admin stays enabled so household administrators cannot be locked out.
-                  </Text>
-                ) : null}
-                {householdActionError?.module.key === module.key ? (
-                  <View style={adminStyles.moduleActionFeedback}>
-                    <InlineNotice
-                      tone="error"
-                      message={`Could not update ${module.name}: ${householdActionError.message}`}
-                    />
-                    <ActionButton
-                      compact
-                      disabled={updatingHouseholdModule !== null}
-                      label={`Retry ${module.name} update`}
-                      requiresManage
-                      onPress={() => toggleHouseholdModule(module)}
-                      variant="secondary"
-                    />
-                  </View>
-                ) : null}
-              </View>
-              <Pressable
-                accessibilityLabel={`${module.name} household access`}
-                accessibilityHint={
-                  module.can_disable
-                    ? `Double tap to ${module.enabled ? "disable" : "enable"} ${module.name} for the household.`
-                    : "Admin access is required and cannot be disabled."
-                }
-                accessibilityRole="switch"
-                accessibilityState={{ checked: module.enabled, disabled }}
-                disabled={disabled}
-                onPress={() => toggleHouseholdModule(module)}
-                style={[
-                  adminStyles.moduleToggle,
-                  module.enabled ? adminStyles.moduleToggleEnabled : null,
-                  disabled && module.can_disable ? adminStyles.moduleToggleBusy : null,
-                ]}
-              >
-                <View
-                  style={[
-                    adminStyles.moduleToggleThumb,
-                    module.enabled ? adminStyles.moduleToggleThumbEnabled : null,
-                  ]}
-                />
-                <Text style={adminStyles.moduleToggleLabel}>
-                  {updatingHouseholdModule === module.key
-                    ? "Saving"
-                    : module.enabled
-                      ? "On"
-                      : "Off"}
-                </Text>
-              </Pressable>
-            </View>
-          );
-        })}
-      </SectionCard>
-
-      {householdActionMessage !== null ? (
-        <InlineNotice tone="success" message={householdActionMessage} />
-      ) : null}
-
-
-      {state.error !== null ? (
-        <InlineNotice
-          tone="error"
-          message={`Could not load module access: ${state.error}`}
-        />
-      ) : null}
-      {actionError !== null ? (
-        <InlineNotice
-          tone="error"
-          message={`Could not update module access: ${actionError}`}
-        />
-      ) : null}
-      {actionMessage !== null ? (
-        <InlineNotice tone="success" message={actionMessage} />
-      ) : null}
-
-      <SectionCard title="Module Access" subtitle="Individual user access: each control affects only the named person. Household module settings take priority.">
-        {state.loading ? <LoadingRow label="Loading module access" /> : null}
-        {!state.loading && state.users.length === 0 ? (
-          <Text style={shellStyles.mutedText}>No users found.</Text>
-        ) : null}
-        {state.users.map((user) => (
-          <View key={user.id} style={cardStyles.reviewItem}>
-            <Text style={formStyles.rowTitle}>{user.email}</Text>
-            <Text style={formStyles.rowMeta}>
-              {user.role}
-              {user.child_id ? ` · child ${user.child_id}` : ""}
+        <SectionCard
+          title="Household Modules"
+          subtitle="These settings apply to everyone in your household. Individual access can still be managed below."
+        >
+          {householdState.loading ? (
+            <LoadingRow label="Loading household modules" />
+          ) : null}
+          {!householdState.loading && householdState.error !== null ? (
+            <>
+              <InlineNotice
+                tone="error"
+                message={`Could not load household modules: ${householdState.error}`}
+              />
+              <ActionButton
+                compact
+                label="Retry household modules"
+                onPress={refreshHouseholdModules}
+                variant="secondary"
+              />
+            </>
+          ) : null}
+          {!householdState.loading &&
+          householdState.error === null &&
+          householdState.modules.length === 0 ? (
+            <Text style={shellStyles.mutedText}>
+              No household modules found.
             </Text>
-            <View style={formStyles.choiceGrid}>
-              {familyModules.map((module) => {
-                const enabled = hasModule(user, module.key);
-                const householdStateUnavailable =
-                  householdState.loading || householdState.error !== null;
-                const globallyDisabled = householdState.modules.some(
-                  (row) => row.key === module.key && !row.enabled,
-                );
-                const disabled =
-                  !canManage ||
-                  updatingAccess !== null ||
-                  householdStateUnavailable ||
-                  globallyDisabled ||
-                  isLastAdminAccess(state.users, user, module.key);
-                return (
-                  <Pressable
-                    accessibilityLabel={`${householdStateUnavailable ? "Household State Unavailable" : globallyDisabled ? "Globally Off" : enabled ? "On" : "Off"} ${module.label}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled, selected: enabled }}
-                    disabled={disabled}
-                    key={module.key}
-                    onPress={() => toggleAccess(user, module.key)}
+          ) : null}
+          {householdState.modules.map((module) => {
+            const pilotActivationLocked =
+              module.key === "calendar" && !module.enabled;
+            const disabled =
+              !canManage ||
+              !module.can_disable ||
+              pilotActivationLocked ||
+              updatingHouseholdModule !== null;
+            return (
+              <View key={module.key} style={formStyles.selectableRow}>
+                <View style={formStyles.rowMain}>
+                  <Text style={formStyles.rowTitle}>{module.name}</Text>
+                  <Text style={formStyles.rowMeta}>{module.description}</Text>
+                  {pilotActivationLocked ? (
+                    <Text style={adminStyles.lockedModuleText}>
+                      Only the platform owner can enable Calendar during the
+                      pilot.
+                    </Text>
+                  ) : !module.can_disable ? (
+                    <Text style={adminStyles.lockedModuleText}>
+                      Admin stays enabled so household administrators cannot be
+                      locked out.
+                    </Text>
+                  ) : null}
+                  {householdActionError?.module.key === module.key ? (
+                    <View style={adminStyles.moduleActionFeedback}>
+                      <InlineNotice
+                        tone="error"
+                        message={`Could not update ${module.name}: ${householdActionError.message}`}
+                      />
+                      <ActionButton
+                        compact
+                        disabled={updatingHouseholdModule !== null}
+                        label={`Retry ${module.name} update`}
+                        requiresManage
+                        onPress={() => toggleHouseholdModule(module)}
+                        variant="secondary"
+                      />
+                    </View>
+                  ) : null}
+                </View>
+                <Pressable
+                  accessibilityLabel={`${module.name} household access`}
+                  accessibilityHint={
+                    pilotActivationLocked
+                      ? "Only the platform owner can enable Calendar during the pilot."
+                      : module.can_disable
+                        ? `Double tap to ${module.enabled ? "disable" : "enable"} ${module.name} for the household.`
+                        : "Admin access is required and cannot be disabled."
+                  }
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: module.enabled, disabled }}
+                  disabled={disabled}
+                  onPress={() => toggleHouseholdModule(module)}
+                  style={[
+                    adminStyles.moduleToggle,
+                    module.enabled ? adminStyles.moduleToggleEnabled : null,
+                    disabled && module.can_disable
+                      ? adminStyles.moduleToggleBusy
+                      : null,
+                  ]}
+                >
+                  <View
                     style={[
-                      formStyles.choiceButton,
-                      enabled ? formStyles.choiceButtonSelected : null,
-                      disabled ? formStyles.buttonDisabled : null,
+                      adminStyles.moduleToggleThumb,
+                      module.enabled
+                        ? adminStyles.moduleToggleThumbEnabled
+                        : null,
                     ]}
-                  >
-                    <Text
+                  />
+                  <Text style={adminStyles.moduleToggleLabel}>
+                    {updatingHouseholdModule === module.key
+                      ? "Saving"
+                      : module.enabled
+                        ? "On"
+                        : "Off"}
+                  </Text>
+                </Pressable>
+              </View>
+            );
+          })}
+        </SectionCard>
+
+        {householdActionMessage !== null ? (
+          <InlineNotice tone="success" message={householdActionMessage} />
+        ) : null}
+
+        {state.error !== null ? (
+          <InlineNotice
+            tone="error"
+            message={`Could not load module access: ${state.error}`}
+          />
+        ) : null}
+        {actionError !== null ? (
+          <InlineNotice
+            tone="error"
+            message={`Could not update module access: ${actionError}`}
+          />
+        ) : null}
+        {actionMessage !== null ? (
+          <InlineNotice tone="success" message={actionMessage} />
+        ) : null}
+
+        <SectionCard
+          title="Module Access"
+          subtitle="Individual user access: each control affects only the named person. Household module settings take priority."
+        >
+          {state.loading ? <LoadingRow label="Loading module access" /> : null}
+          {!state.loading && state.users.length === 0 ? (
+            <Text style={shellStyles.mutedText}>No users found.</Text>
+          ) : null}
+          {state.users.map((user) => (
+            <View key={user.id} style={cardStyles.reviewItem}>
+              <Text style={formStyles.rowTitle}>{user.email}</Text>
+              <Text style={formStyles.rowMeta}>
+                {user.role}
+                {user.child_id ? ` · child ${user.child_id}` : ""}
+              </Text>
+              <View style={formStyles.choiceGrid}>
+                {familyModules.map((module) => {
+                  const enabled = hasModule(user, module.key);
+                  const householdStateUnavailable =
+                    householdState.loading || householdState.error !== null;
+                  const globallyDisabled = householdState.modules.some(
+                    (row) => row.key === module.key && !row.enabled,
+                  );
+                  const disabled =
+                    !canManage ||
+                    updatingAccess !== null ||
+                    householdStateUnavailable ||
+                    globallyDisabled ||
+                    isLastAdminAccess(state.users, user, module.key);
+                  return (
+                    <Pressable
+                      accessibilityLabel={`${householdStateUnavailable ? "Household State Unavailable" : globallyDisabled ? "Globally Off" : enabled ? "On" : "Off"} ${module.label}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled, selected: enabled }}
+                      disabled={disabled}
+                      key={module.key}
+                      onPress={() => toggleAccess(user, module.key)}
                       style={[
-                        formStyles.choiceButtonText,
-                        enabled ? formStyles.choiceButtonTextSelected : null,
+                        formStyles.choiceButton,
+                        enabled ? formStyles.choiceButtonSelected : null,
+                        disabled ? formStyles.buttonDisabled : null,
                       ]}
                     >
-                      {householdStateUnavailable
-                        ? "Household State Unavailable"
-                        : globallyDisabled
-                          ? "Globally Off"
-                          : enabled
-                            ? "On"
-                            : "Off"} {module.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+                      <Text
+                        style={[
+                          formStyles.choiceButtonText,
+                          enabled ? formStyles.choiceButtonTextSelected : null,
+                        ]}
+                      >
+                        {householdStateUnavailable
+                          ? "Household State Unavailable"
+                          : globallyDisabled
+                            ? "Globally Off"
+                            : enabled
+                              ? "On"
+                              : "Off"}{" "}
+                        {module.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
-          </View>
-        ))}
-      </SectionCard>
+          ))}
+        </SectionCard>
       </View>
     </View>
   );

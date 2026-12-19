@@ -14,6 +14,10 @@ import { FamilyTreeHomeShortcut } from "../features/family-tree/forms/FamilyTree
 import { formatApiError } from "../lib/errors";
 import { hasWebDashboardCard } from "../modules/registry";
 import { Button, ButtonLink, Card, InlineNotice } from "../ui";
+import type {
+  CalendarOccurrence,
+  CalendarRequest,
+} from "@family-manager/family-api";
 
 type Resource<T> = { data: T | null; loading: boolean; error: string | null };
 const pending = <T,>(): Resource<T> => ({
@@ -71,10 +75,44 @@ export function ParentDashboardPage(): ReactElement {
   const { user, moduleKeys, manageableModuleKeys } = useAuth();
   const choresEnabled =
     hasWebDashboardCard("chores") && moduleKeys.includes("chores");
+  const calendarEnabled =
+    hasWebDashboardCard("calendar") && moduleKeys.includes("calendar");
   const householdId = user?.household_id ?? null;
   const scope =
     choresEnabled && user ? `${user.id}:${householdId}:${user.role}` : null;
   const [date] = useState(localDate);
+  const calendarScope =
+    calendarEnabled && user
+      ? `${user.id}:${householdId}:${user.role}:calendar`
+      : null;
+  const readCalendar = useCallback(async (): Promise<{
+    occurrences: CalendarOccurrence[];
+    requests: CalendarRequest[];
+  }> => {
+    const roster = await apiClient.calendarMembers();
+    const [range, requests] = await Promise.all([
+      apiClient.calendarRange({
+        start: date,
+        end: nextLocalDate(date),
+        timezone: roster.timezone,
+        filter: {
+          member_ids: [],
+          member_match: "any",
+          include_visible_to: false,
+          layers: ["events"],
+          scopes: [],
+          tags: [],
+          statuses: [],
+          busy_modes: [],
+          homeschool_only: false,
+          show_completed_chores: false,
+        },
+      }),
+      apiClient.calendarRequests({ state: "pending", limit: 20 }),
+    ]);
+    return { occurrences: range.occurrences, requests: requests.items };
+  }, [date]);
+  const calendar = useDashboardResource(calendarScope, readCalendar);
   const [showAll, setShowAll] = useState(false);
   const readChildren = useCallback(() => {
     if (householdId === null)
@@ -158,7 +196,50 @@ export function ParentDashboardPage(): ReactElement {
 
   return (
     <section className="dashboard-grid" aria-label="Parent dashboard">
-      {manageableModuleKeys.includes("homeschool") && manageableModuleKeys.includes("discovery-lab") && <DiscoveryReviewPanel summary/>}
+      {manageableModuleKeys.includes("homeschool") &&
+        manageableModuleKeys.includes("discovery-lab") && (
+          <DiscoveryReviewPanel summary />
+        )}
+      {calendarEnabled ? (
+        <Card className="dashboard-panel">
+          <div className="panel-header-row">
+            <div>
+              <p className="eyebrow">Calendar</p>
+              <h2>Family schedule</h2>
+            </div>
+            <ButtonLink to={`/calendar?date=${date}&view=today`}>
+              Open Calendar
+            </ButtonLink>
+          </div>
+          {calendar.loading ? (
+            <p role="status">Loading today’s family plans…</p>
+          ) : null}
+          {calendar.error ? (
+            <InlineNotice variant="error">
+              Calendar unavailable: {calendar.error}{" "}
+              <Button onClick={() => void calendar.retry()}>
+                Retry calendar
+              </Button>
+            </InlineNotice>
+          ) : null}
+          {calendar.data ? (
+            <dl className="summary-metrics">
+              <div>
+                <dt>Plans today</dt>
+                <dd>{calendar.data.occurrences.length}</dd>
+              </div>
+              <div>
+                <dt>Requests</dt>
+                <dd>{calendar.data.requests.length}</dd>
+              </div>
+              <div>
+                <dt>Next</dt>
+                <dd>{calendar.data.occurrences[0]?.title ?? "No plans"}</dd>
+              </div>
+            </dl>
+          ) : null}
+        </Card>
+      ) : null}
       {choresEnabled ? (
         <>
           <Card className="dashboard-panel">
@@ -330,8 +411,19 @@ export function ParentDashboardPage(): ReactElement {
               Open Cookbook
             </ButtonLink>
           ) : null}
+          {calendarEnabled ? (
+            <ButtonLink variant="secondary" to="/calendar">
+              Open Calendar
+            </ButtonLink>
+          ) : null}
         </div>
       </Card>
     </section>
   );
+}
+
+function nextLocalDate(date: string): string {
+  const value = new Date(`${date}T12:00:00`);
+  value.setDate(value.getDate() + 1);
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
 }

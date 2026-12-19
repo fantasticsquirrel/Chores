@@ -8,6 +8,7 @@ export type AppTab =
   | "recipes"
   | "discovery-lab"
   | "family-tree"
+  | "calendar"
   | "notifications"
   | "admin"
   | "today"

@@ -25,6 +25,7 @@ export const familyModules: Array<{
 }));
 
 const MOBILE_NAVIGATION_MODULE_KEYS = [
+  "calendar",
   "chores",
   "homeschool",
   "recipes",
@@ -45,6 +46,7 @@ const treeSupported = familyModules.some(
 
 export const MOBILE_MODULE_REGISTRATION: ModulePlatformRegistration = {
   routes: [
+    { moduleKey: "calendar", destination: "calendar" },
     { moduleKey: "discovery-lab", destination: "discovery-lab" },
     { moduleKey: "chores", destination: "chores" },
     { moduleKey: "chores", destination: "review" },
@@ -64,6 +66,7 @@ export const MOBILE_MODULE_REGISTRATION: ModulePlatformRegistration = {
     destination,
   })),
   guards: [
+    "calendar",
     "discovery-lab",
     "chores",
     "homeschool",
@@ -72,6 +75,7 @@ export const MOBILE_MODULE_REGISTRATION: ModulePlatformRegistration = {
     ...(treeSupported ? ["family-tree"] : []),
   ],
   dashboardCards: [
+    "calendar",
     "chores",
     "homeschool",
     "recipes",
