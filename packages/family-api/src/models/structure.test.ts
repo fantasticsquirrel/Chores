@@ -13,7 +13,7 @@ const domainFiles = readdirSync(modelsDirectory)
   )
   .sort();
 
-const expectedPublicModels = [
+const establishedPublicModels = [
   "ApiErrorResponse",
   "AssignmentMode",
   "AuthSessionResponse",
@@ -260,6 +260,157 @@ const expectedPublicModels = [
   "UserRole",
 ];
 
+const calendarPublicModels = [
+  "AllDayEventTime",
+  "AvailabilityInput",
+  "AvailabilityResponse",
+  "CalendarAttendanceBackref",
+  "CalendarAvailabilityConflict",
+  "CalendarAvailabilityRequest",
+  "CalendarAvailabilityResponse",
+  "CalendarCursor",
+  "CalendarDate",
+  "CalendarDeleteResult",
+  "CalendarDisplay",
+  "CalendarDisplayFeed",
+  "CalendarDisplayFeedItem",
+  "CalendarDisplayFeedRequest",
+  "CalendarDisplayFeedResponse",
+  "CalendarDisplayNotModified",
+  "CalendarDisplayPairExchangeRequest",
+  "CalendarDisplayPairExchangeResponse",
+  "CalendarDisplayPairPollRequest",
+  "CalendarDisplayPairPollResponse",
+  "CalendarDisplayPairStartRequest",
+  "CalendarDisplayPairStartResponse",
+  "CalendarDisplayPairingDetails",
+  "CalendarDisplayPolicy",
+  "CalendarDisplayPreset",
+  "CalendarDisplayQrRequest",
+  "CalendarErrorBody",
+  "CalendarErrorCode",
+  "CalendarEvent",
+  "CalendarEventChanges",
+  "CalendarEventAction",
+  "CalendarEventMutationResult",
+  "CalendarExportConsentItem",
+  "CalendarExportConsentMutation",
+  "CalendarExportConsentResponse",
+  "CalendarExportRequest",
+  "CalendarFieldError",
+  "CalendarFilter",
+  "CalendarIcsImportPreview",
+  "CalendarId",
+  "CalendarImportAction",
+  "CalendarImportCommitRequest",
+  "CalendarImportCommitResult",
+  "CalendarImportReview",
+  "CalendarImportReviewItem",
+  "CalendarImportSelectionResult",
+  "CalendarImportTimezoneChoices",
+  "CalendarInstant",
+  "CalendarLayer",
+  "CalendarLayerItem",
+  "CalendarLayersRequest",
+  "CalendarLayersResponse",
+  "CalendarLocalDateTime",
+  "CalendarMember",
+  "CalendarMemberMatch",
+  "CalendarMembersResponse",
+  "CalendarMutation",
+  "CalendarMutationOptions",
+  "CalendarOccurrence",
+  "CalendarPage",
+  "CalendarProposal",
+  "CalendarPublicDisplayPolicy",
+  "CalendarRangeRequest",
+  "CalendarRangeResponse",
+  "CalendarRecurrenceImpactRequest",
+  "CalendarRecurrenceImpactResponse",
+  "CalendarRecurrencePreviewRequest",
+  "CalendarRecurrencePreviewResponse",
+  "CalendarRecurrenceRule",
+  "CalendarRecurrenceWarning",
+  "CalendarReminderChannel",
+  "CalendarReminderChannelState",
+  "CalendarReminderPreferenceChanges",
+  "CalendarReminderPreferences",
+  "CalendarReminderPreferencesResponse",
+  "CalendarReminderRule",
+  "CalendarRequest",
+  "CalendarRequestDecisionRequest",
+  "CalendarRequestDecisionResult",
+  "CalendarRequestKind",
+  "CalendarRequestState",
+  "CalendarResource",
+  "CalendarResourceReservation",
+  "CalendarRsvpRequest",
+  "CalendarSchoolLink",
+  "CalendarSearchRequest",
+  "CalendarSourceLink",
+  "CalendarSourceLinkKind",
+  "CalendarSourceOption",
+  "CalendarSourceOptionKind",
+  "CalendarSourceOptionsRequest",
+  "CalendarSourceOptionsResponse",
+  "CalendarSourceSummary",
+  "CalendarTemplate",
+  "CalendarTemplateDeleteResult",
+  "CalendarTemplateReminderRule",
+  "CalendarTemplateWrite",
+  "CalendarTimeFormat",
+  "CalendarTimezone",
+  "CalendarTrashItem",
+  "CalendarTrashPage",
+  "CalendarTrashRequest",
+  "CalendarTrashRestore",
+  "CalendarViewMode",
+  "CalendarWeekStart",
+  "CalendarWeekday",
+  "Conflict",
+  "CreateCalendarEventRequest",
+  "CreateCalendarRequest",
+  "CreateCalendarResourceRequest",
+  "CreateCalendarTemplateRequest",
+  "CreateCalendarViewRequest",
+  "DeleteCalendarTemplateRequest",
+  "DuplicateCalendarEventRequest",
+  "EditScope",
+  "EventBusyMode",
+  "EventParticipant",
+  "EventParticipationRole",
+  "EventRsvpStatus",
+  "EventScope",
+  "EventStatus",
+  "EventTime",
+  "EventTransportLeg",
+  "EventViewer",
+  "EventWrite",
+  "GuestParticipant",
+  "MutationOptions",
+  "ParticipationRole",
+  "RecurrenceEditScope",
+  "RecurrenceRule",
+  "ReminderRule",
+  "ResourceReservation",
+  "SavedCalendarView",
+  "SourceLink",
+  "TimedEventTime",
+  "TransportLeg",
+  "UpdateCalendarEventRequest",
+  "UpdateCalendarExportConsentRequest",
+  "UpdateCalendarReminderPreferencesRequest",
+  "UpdateCalendarRequest",
+  "UpdateCalendarResourceRequest",
+  "UpdateCalendarViewRequest",
+  "Weekday",
+];
+
+const expectedPublicModels = [
+  ...establishedPublicModels,
+  ...calendarPublicModels,
+].sort();
+
 function readSource(path: string): string {
   return readFileSync(path, "utf8");
 }
@@ -284,23 +435,50 @@ describe("domain model structure", () => {
       .map((match) => `${match[1]}.ts`)
       .sort();
 
-    const featureModules = [
+    const calendarFeatureModules = [
+      "calendar-coordination.ts",
+      "calendar-core.ts",
+      "calendar-display.ts",
+      "calendar-export-consent.ts",
+      "calendar-import-review.ts",
+      "calendar-planning.ts",
+      "calendar-templates.ts",
+      "calendar-trash.ts",
+    ];
+    const familyTreeFeatureModules = [
       "family-tree-core.ts",
       "family-tree-media.ts",
       "family-tree-portable.ts",
       "family-tree-transfer.ts",
     ];
+    const featureModules = [
+      ...calendarFeatureModules,
+      ...familyTreeFeatureModules,
+    ];
     expect(reexportedDomains).toEqual(
       domainFiles.filter((file) => !featureModules.includes(file)),
     );
+
+    const calendarBarrel = readSource(join(modelsDirectory, "calendar.ts"));
+    expect(
+      [...calendarBarrel.matchAll(/export (?:type )?\* from "\.\/([\w-]+)"/g)]
+        .map((match) => `${match[1]}.ts`)
+        .sort(),
+    ).toEqual(calendarFeatureModules);
+    for (const file of calendarFeatureModules) {
+      expect(readSource(join(modelsDirectory, file))).not.toContain(
+        'from "./calendar"',
+      );
+    }
+
     const featureBarrel = readSource(join(modelsDirectory, "family-tree.ts"));
     expect(
       [...featureBarrel.matchAll(/export type \* from "\.\/([\w-]+)"/g)]
         .map((match) => `${match[1]}.ts`)
         .sort(),
-    ).toEqual(featureModules);
+    ).toEqual(familyTreeFeatureModules);
     // Feature parts import their actual owners, never their own public barrel.
-    for (const file of featureModules) {
+    for (const file of familyTreeFeatureModules) {
       expect(readSource(join(modelsDirectory, file))).not.toContain(
         'from "./family-tree"',
       );

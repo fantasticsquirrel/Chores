@@ -55,6 +55,8 @@ export const WEB_MODULE_REGISTRATION: ModulePlatformRegistration = {
     { moduleKey: "chores", destination: "/parent/money" },
     { moduleKey: "chores", destination: "/child/today" },
     { moduleKey: "chores", destination: "/child/history" },
+    { moduleKey: "calendar", destination: "/calendar" },
+    { moduleKey: "calendar", destination: "/calendar/displays/pair" },
     { moduleKey: "homeschool", destination: "/homeschool" },
     { moduleKey: "recipes", destination: "/recipes" },
     { moduleKey: "recipes", destination: "/recipes/:recipeId" },
@@ -71,8 +73,15 @@ export const WEB_MODULE_REGISTRATION: ModulePlatformRegistration = {
     "recipes",
     "admin",
     "family-tree",
+    "calendar",
   ],
-  dashboardCards: ["chores", "homeschool", "recipes", "family-tree"],
+  dashboardCards: [
+    "chores",
+    "homeschool",
+    "recipes",
+    "family-tree",
+    "calendar",
+  ],
 };
 
 export function getWebModuleDestination(moduleKey: FamilyModuleKey): string {

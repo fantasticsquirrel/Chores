@@ -1,0 +1,9 @@
+# Family Calendar privacy logging -- STAGED SERVER-CONTEXT EXAMPLE ONLY.
+#
+# Include this fragment only in each affected server{} described in
+# docs/calendar-proxy-privacy.md. It intentionally restates the known inherited
+# default combined access log so that the two conditions are complementary.
+# Do not include it globally or inside an existing `access_log off` location.
+
+access_log /var/log/nginx/access.log combined if=$family_calendar_write_ordinary_log;
+access_log /var/log/nginx/family-calendar-privacy.log family_calendar_privacy if=$family_calendar_write_privacy_log;

@@ -1,5 +1,6 @@
 export * from "./endpoints/index";
 export * from "./client-core";
+export * from "./calendar-helpers";
 export * from "./finance";
 export * from "./module-manifest-validator";
 export type * from "./models/index";

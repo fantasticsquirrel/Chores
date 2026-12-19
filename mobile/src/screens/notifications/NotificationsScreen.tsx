@@ -14,6 +14,9 @@ import { shellStyles } from "../../styles/shell";
 import { useFormTheme } from "../../styles/themedForms";
 import { formatError, isParentRole } from "../../utils/format";
 import { relatedTab } from "../../features/notifications/lib/relatedTab";
+import type { RelatedNavigationContext } from "../../features/notifications/lib/relatedTab";
+import { availableCalendarReminder } from "../../features/notifications/lib/calendarReminderActions";
+import { CalendarInboxReminderActions } from "../../features/notifications/components/CalendarInboxReminderActions";
 import type { NativePushBinding } from "../../features/notifications/lib/useNativePush";
 
 type ReminderDraft = Omit<NotificationSettings, "due_soon_hours"> & { due_soon_hours: string };
@@ -26,7 +29,7 @@ function reminderState(key: string, server: NotificationSettings): ReminderState
 export function NotificationsScreen({ modules, session, onNavigate, nativePush }: {
   modules: FamilyModule[];
   session: AuthSessionResponse;
-  onNavigate: (tab: AppTab) => void;
+  onNavigate: (tab: AppTab, context?: RelatedNavigationContext) => void;
   nativePush?: NativePushBinding;
 }) {
   const formTheme = useFormTheme();
@@ -56,6 +59,8 @@ export function NotificationsScreen({ modules, session, onNavigate, nativePush }
   // These are user-owned inbox/preferences, not module administration.
   // The backend scopes writes to the authenticated user, including children.
   const settingsEnabled = allowedRole;
+  const choresEnabled = modules.some((module) => module.key === "chores");
+  const calendarEnabled = modules.some((module) => module.key === "calendar");
   const canManage = allowedRole;
   const data = inbox?.key === key ? inbox.data : null;
   const reminder = reminders?.key === key && settingsEnabled ? reminders : null;
@@ -86,14 +91,17 @@ export function NotificationsScreen({ modules, session, onNavigate, nativePush }
     try {
       const settings = await apiClient.getNotificationSettings();
       if (!current()) return;
-      if (!settings.chores) throw new Error("Reminder settings are unavailable.");
-      setReminders(reminderState(key, settings.chores));
+      if (settings.chores) {
+        setReminders(reminderState(key, settings.chores));
+      } else {
+        setReminders(null);
+      }
     } catch (error) {
       if (current()) setSettingsError(formatError(error));
     } finally {
       if (current()) setSettingsLoading(false);
     }
-  }, [key, settingsEnabled]);
+  }, [choresEnabled, key, settingsEnabled]);
 
   useEffect(() => {
     mounted.current = true;
@@ -214,7 +222,8 @@ export function NotificationsScreen({ modules, session, onNavigate, nativePush }
     {view === "inbox" && data ? <SectionCard title="Inbox" subtitle={`${data.unread_count} unread`}>
       {canManage ? <ActionButton label="Mark all read" disabled={loading || busy || data.unread_count === 0} variant="secondary" onPress={() => markRead()} /> : null}
       {data.items.length === 0 ? <Text style={shellStyles.mutedText}>{unreadOnly.current ? "No unread notifications." : "No notifications yet."}</Text> : data.items.map((item) => {
-        const tab = relatedTab(item, modules, parent);
+        const destination = relatedTab(item, modules, parent);
+        const calendarReminder = calendarEnabled ? availableCalendarReminder(item) : null;
         const itemWritable = canManage;
         return <View key={item.id} style={cardStyles.reviewItem}>
           <Text style={formStyles.rowTitle}>{item.title}</Text>
@@ -222,8 +231,15 @@ export function NotificationsScreen({ modules, session, onNavigate, nativePush }
           <Text style={formStyles.rowMeta}>{item.read_at ? "Read" : "Unread"}</Text>
           <View style={formStyles.inlineButtons}>
             {itemWritable && !item.read_at ? <ActionButton label={`Mark read: ${item.title}`} variant="secondary" disabled={loading || busy} onPress={() => markRead(item)} /> : null}
-            {allowedRole && tab ? <ActionButton label="Open related page" variant="secondary" onPress={() => { if (liveKey.current === key && relatedTab(item, modules, parent) === tab) onNavigate(tab); }} /> : null}
+            {allowedRole && destination ? <ActionButton label="Open related page" variant="secondary" onPress={() => {
+              const currentDestination = relatedTab(item, modules, parent);
+              if (liveKey.current === key && JSON.stringify(currentDestination) === JSON.stringify(destination))
+                destination.context
+                  ? onNavigate(destination.tab, destination.context)
+                  : onNavigate(destination.tab);
+            }} /> : null}
           </View>
+          {calendarReminder ? <CalendarInboxReminderActions accountKey={key} disabled={loading || busy} reminder={calendarReminder} onRefresh={load} /> : null}
         </View>;
       })}
     </SectionCard> : null}
@@ -242,11 +258,17 @@ export function NotificationsScreen({ modules, session, onNavigate, nativePush }
       {input("Quiet hours end", "quiet_hours_end")}
       {canManage ? <View style={formStyles.inlineButtons}><ActionButton label="Save reminder settings" disabled={!editable} onPress={saveReminders} /></View> : null}
     </SectionCard> : null}
+    {calendarEnabled ? <SectionCard title="Calendar reminders">
+      <Text style={shellStyles.mutedText}>Calendar invitations, upcoming plans, request decisions, quiet hours, and channel state are managed in Calendar.</Text>
+      <ActionButton label="Open Calendar reminders" variant="secondary" onPress={() => onNavigate("calendar")} />
+    </SectionCard> : null}
     <SectionCard title="Device notifications">
       <Text accessibilityLiveRegion="polite" style={shellStyles.mutedText}>{nativePush?.state.message ?? "Native push notifications are not available in this preview."}</Text>
       {nativePush ? <View style={formStyles.inlineButtons}>
         {["error", "unavailable"].includes(nativePush.state.status) ? <ActionButton label="Retry device notifications" variant="secondary" disabled={busy || nativePush.state.busy} onPress={nativePush.refresh} /> : null}
-        <ActionButton label="Enable device notifications" variant="secondary" disabled={busy || nativePush.state.busy || ["loading", "enabled", "unavailable", "signed-out"].includes(nativePush.state.status)} onPress={nativePush.enable} />
+        {modules.filter((module) => ["calendar", "chores"].includes(module.key)).map((module, _index, channels) => (
+          <ActionButton key={module.key} label={channels.length === 1 ? "Enable device notifications" : `Enable ${module.name} device notifications`} variant="secondary" disabled={busy || nativePush.state.busy || ["loading", "unavailable", "signed-out"].includes(nativePush.state.status)} onPress={() => nativePush.enable(module.key)} />
+        ))}
         <ActionButton label="Disable device notifications" variant="secondary" disabled={busy || nativePush.state.busy || !nativePush.state.hasRegistration || nativePush.state.status === "signed-out"} onPress={nativePush.disable} />
       </View> : null}
     </SectionCard>

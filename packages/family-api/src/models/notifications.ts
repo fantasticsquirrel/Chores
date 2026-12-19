@@ -1,10 +1,23 @@
-export interface NativePushConfigResponse { enabled: boolean }
+export interface NativePushConfigResponse {
+  enabled: boolean;
+}
 export type NativePushPlatform = "android" | "ios";
-export type ExpoPushToken = `ExpoPushToken[${string}]` | `ExponentPushToken[${string}]`;
-export interface NativePushSubscriptionCreate { token: ExpoPushToken; platform: NativePushPlatform }
+export type ExpoPushToken =
+  | `ExpoPushToken[${string}]`
+  | `ExponentPushToken[${string}]`;
+export interface NativePushSubscriptionCreate {
+  token: ExpoPushToken;
+  platform: NativePushPlatform;
+}
 // Deliberately excludes token and user/session/household identifiers.
-export interface NativePushSubscriptionResponse { id: number; platform: NativePushPlatform; enabled: boolean }
-export interface NativePushSubscriptionListResponse { items: NativePushSubscriptionResponse[] }
+export interface NativePushSubscriptionResponse {
+  id: number;
+  platform: NativePushPlatform;
+  enabled: boolean;
+}
+export interface NativePushSubscriptionListResponse {
+  items: NativePushSubscriptionResponse[];
+}
 
 export interface NotificationItem {
   id: number;
@@ -17,6 +30,20 @@ export interface NotificationItem {
   read_at: string | null;
   created_at: string;
   expires_at: string | null;
+  link_metadata?: {
+    notification_id: number;
+    module_key: "calendar";
+    link:
+      | { kind: "calendar_home" }
+      | {
+          kind: "calendar_event";
+          event_id: string;
+          original_occurrence_key?: string;
+        }
+      | { kind: "calendar_request"; request_id: string }
+      | null;
+    reminder?: { id: string; expires_at: string; series: boolean };
+  } | null;
 }
 
 export interface NotificationListResponse {
@@ -34,6 +61,8 @@ export interface NotificationSettings {
   approval_notifications_enabled: boolean;
   quiet_hours_start: string;
   quiet_hours_end: string;
+  browser_push_enabled?: boolean;
+  native_push_enabled?: boolean;
 }
 
 export type NotificationSettingsByModule = Record<string, NotificationSettings>;

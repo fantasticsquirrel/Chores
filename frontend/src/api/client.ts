@@ -1,5 +1,9 @@
 import { FamilyTreeApiEndpoints } from "@family-manager/family-api/endpoints";
 import {
+  hasValidCalendarDisplayFeedMetadata,
+  parseCalendarDisplayNotModified,
+} from "@family-manager/family-api/models/calendar-display";
+import {
   buildUrl,
   extractDomainError,
   extractDownloadFilename,
@@ -7,6 +11,7 @@ import {
   normalizeBaseUrl,
   requiresCsrfToken,
   type BinaryDownload,
+  type PublicRequestOptions,
   type RequestQuery,
   type RequestOptions,
 } from "@family-manager/family-api/client-core";
@@ -122,6 +127,54 @@ export class ApiClient extends FamilyTreeApiEndpoints {
         cache: "no-store",
       },
       undefined,
+      "binary",
+    );
+  }
+
+  protected override postBinary<TBody>(
+    path: string,
+    body: TBody,
+    options?: RequestOptions,
+  ): Promise<BinaryDownload> {
+    return this.request<BinaryDownload>(
+      path,
+      {
+        method: "POST",
+        signal: options?.signal,
+        headers: { Accept: "*/*", "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        cache: "no-store",
+      },
+      undefined,
+      "binary",
+    );
+  }
+
+  protected override postPublic<TResponse, TBody>(
+    path: string,
+    body: TBody,
+    options?: PublicRequestOptions,
+  ): Promise<TResponse> {
+    return this.publicRequest<TResponse, TBody>(path, body, options, "json");
+  }
+
+  protected override async postPublicNoContent<TBody>(
+    path: string,
+    body: TBody,
+    options?: PublicRequestOptions,
+  ): Promise<void> {
+    await this.publicRequest<void, TBody>(path, body, options, "no-content");
+  }
+
+  protected override postPublicBinary<TBody>(
+    path: string,
+    body: TBody,
+    options?: PublicRequestOptions,
+  ): Promise<BinaryDownload> {
+    return this.publicRequest<BinaryDownload, TBody>(
+      path,
+      body,
+      options,
       "binary",
     );
   }
@@ -284,6 +337,86 @@ export class ApiClient extends FamilyTreeApiEndpoints {
 
     return data as TResponse;
   }
+
+  private async publicRequest<TResponse, TBody>(
+    path: string,
+    body: TBody,
+    options: PublicRequestOptions | undefined,
+    responseType: "json" | "binary" | "no-content",
+  ): Promise<TResponse> {
+    const response = await this.fetchImpl(buildUrl(this.baseUrl, path), {
+      method: "POST",
+      signal: options?.signal,
+      cache: "no-store",
+      credentials: "include",
+      headers: {
+        Accept:
+          responseType === "binary" ? "image/svg+xml" : "application/json",
+        "Content-Type": "application/json",
+        "X-Calendar-Display-Transport": options?.display_transport ?? "web",
+        ...(options?.device_credential
+          ? { "X-Calendar-Display-Credential": options.device_credential }
+          : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (response.status === 304) {
+      const metadata = parseCalendarDisplayNotModified(response.headers);
+      if (metadata === null) throw invalidDisplayMetadataError();
+      return metadata as TResponse;
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    let errorData: unknown;
+    if (!response.ok && contentType.includes("application/json")) {
+      try {
+        errorData = await response.json();
+      } catch {
+        errorData = undefined;
+      }
+    }
+    if (!response.ok) {
+      throw new ApiClientError(
+        response.status,
+        extractErrorDetail(errorData, response.statusText),
+        errorData,
+      );
+    }
+    if (responseType === "no-content") return undefined as TResponse;
+    if (responseType === "binary") {
+      return {
+        bytes: await response.arrayBuffer(),
+        content_type: contentType || "application/octet-stream",
+        filename: extractDownloadFilename(
+          response.headers.get("content-disposition"),
+        ),
+      } as TResponse;
+    }
+    if (!contentType.includes("application/json")) {
+      throw new ApiClientError(
+        response.status,
+        "Invalid server response.",
+        undefined,
+      );
+    }
+    const data: unknown = await response.json();
+    if (
+      path === "/calendar/display/feed" &&
+      !hasValidCalendarDisplayFeedMetadata(data)
+    ) {
+      throw invalidDisplayMetadataError();
+    }
+    return data as TResponse;
+  }
+}
+
+function invalidDisplayMetadataError(): ApiClientError {
+  const data = {
+    error: {
+      code: "invalid_display_metadata",
+      message: "Invalid display response metadata.",
+    },
+  };
+  return new ApiClientError(502, data.error.message, data);
 }
 
 export function createApiClient(config: ApiClientConfig = {}): ApiClient {

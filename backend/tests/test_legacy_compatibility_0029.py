@@ -12,7 +12,7 @@ from app.db import Base
 from app.models import ALL_MODELS
 
 ROOT = Path(__file__).resolve().parents[1]
-HEAD = "20261213_0034"
+HEAD = "20261219_0041"
 LEGACY = {"homeschool_courses", "homeschool_lessons",
           "homeschool_course_assignments", "homeschool_lesson_progress"}
 
@@ -29,9 +29,10 @@ def configuration(monkeypatch, path):
 def test_fresh_exact_retained_inventory_and_unfiltered_parity(monkeypatch, tmp_path):
     config = configuration(monkeypatch, tmp_path / "fresh.sqlite")
     command.upgrade(config, "head")
-    assert len(Base.metadata.tables) == 82
     assert LEGACY <= set(Base.metadata.tables)
-    assert len(ALL_MODELS) == 78  # Retention is Table-only, not a revived API.
+    # Retention remains Table-only; additive feature models may grow without
+    # turning those four historical tables back into API models.
+    assert len(Base.metadata.tables) == len(ALL_MODELS) + len(LEGACY)
     engine = create_engine(f"sqlite:///{tmp_path / 'fresh.sqlite'}")
     with engine.connect() as connection:
         assert set(inspect(connection).get_table_names()) == set(Base.metadata.tables) | {"alembic_version"}
@@ -91,7 +92,7 @@ def test_populated_full_chain_preserves_every_row_and_schema(monkeypatch, tmp_pa
             added = sum((after_rows[table] - old).values())
             if added:
                 additions[table] = added
-        assert additions == ({"modules": 2, "household_module_access": 2} if revision == PREVIOUS[0] else {"modules": 1, "household_module_access": 1})
+        assert additions == ({"modules": 3, "household_module_access": 3} if revision == PREVIOUS[0] else {"modules": 2, "household_module_access": 2})
         changed = {"users", "recipes", "recipe_categories", "recipe_tags"}
         after = {(kind, name): (attached, sql) for kind, name, attached, sql in after_schema}
         for kind, name, attached, sql in before_schema:

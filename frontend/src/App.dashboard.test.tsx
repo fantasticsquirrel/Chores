@@ -19,7 +19,12 @@ describe("Parent dashboard", () => {
   });
 
   it("shows approvals before eligibility completes and retries only a failed child", async () => {
-    let reject!: (error: Error) => void;
+    let rejectEligibility!: (error: Error) => void;
+    const failingEligibility = new Promise<
+      Awaited<ReturnType<typeof apiClient.listEligibleChores>>
+    >((_resolve, reject) => {
+      rejectEligibility = reject;
+    });
     vi.spyOn(apiClient, "listChildren").mockResolvedValue([
       { id: 1, household_id: 1, name: "Maya", active: true },
     ]);
@@ -38,13 +43,16 @@ describe("Parent dashboard", () => {
     ]);
     const eligible = vi
       .spyOn(apiClient, "listEligibleChores")
-      .mockImplementationOnce(
-        () =>
-          new Promise((_resolve, fail) => {
-            reject = fail;
-          }),
-      )
-      .mockResolvedValue([]);
+      .mockImplementationOnce(() => failingEligibility)
+      .mockResolvedValue([
+        {
+          chore_id: 4,
+          name: "Unload dishwasher",
+          reward_cents: 0,
+          occurrence_date: "2026-02-23",
+          expires_on: null,
+        },
+      ]);
     render(
       <MemoryRouter initialEntries={["/parent/dashboard"]}>
         <App />
@@ -54,12 +62,23 @@ describe("Parent dashboard", () => {
       await screen.findByRole("link", { name: "Review 1 submission" }),
     ).toBeVisible();
     expect(screen.getByText("$15.00")).toBeVisible();
-    await act(async () => reject(new Error("Eligibility offline")));
+    await waitFor(() => expect(eligible).toHaveBeenCalledTimes(1));
+    expect(eligible).toHaveBeenCalledWith({
+      date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      child_id: 1,
+    });
+    expect(screen.getByText("Maya · loading chores...")).toBeVisible();
+    await act(async () => rejectEligibility(new Error("Eligibility offline")));
     expect(await screen.findByText(/Maya.*unavailable/)).toBeVisible();
     fireEvent.click(
       screen.getByRole("button", { name: "Retry Maya’s chores" }),
     );
-    await waitFor(() => expect(eligible).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Maya · 1 chore due")).toBeVisible();
+    expect(eligible).toHaveBeenCalledTimes(2);
+    expect(eligible).toHaveBeenNthCalledWith(2, {
+      date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      child_id: 1,
+    });
     expect(apiClient.listSubmissions).toHaveBeenCalledTimes(1);
     expect(apiClient.listChildBalances).toHaveBeenCalledTimes(1);
     expect(apiClient.listChildren).toHaveBeenCalledTimes(1);

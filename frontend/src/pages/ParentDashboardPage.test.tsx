@@ -84,3 +84,66 @@ it("does not mistake failed approvals or balances for confirmed zeros", async ()
   expect(screen.queryByText("$0.00")).not.toBeInTheDocument();
   expect(screen.queryByText(/All caught up/)).not.toBeInTheDocument();
 });
+
+it("shows the calendar dashboard without requiring Chores", async () => {
+  vi.spyOn(apiClient, "calendarMembers").mockResolvedValue({
+    members: [],
+    timezone: "Europe/Berlin",
+    default_member_id: "parent:1",
+  });
+  vi.spyOn(apiClient, "calendarRange").mockResolvedValue({
+    occurrences: [
+      {
+        event_id: "event-1",
+        event_version: 1,
+        original_occurrence_key: "key",
+        original_start_local: "2026-12-18T10:00",
+        display_start: "2026-12-18T10:00",
+        display_end: "2026-12-18T11:00",
+        display_start_date: "2026-12-18",
+        display_end_date_exclusive: "2026-12-19",
+        timezone: "Europe/Berlin",
+        all_day: false,
+        title: "Library club",
+        scope: "family",
+        status: "confirmed",
+        busy_mode: "busy",
+        tags: [],
+        participant_member_ids: [],
+        viewer_member_ids: [],
+        driver_member_ids: [],
+        has_conflict: false,
+        source_kinds: ["event"],
+        allowed_actions: ["view"],
+      },
+    ],
+    source_summaries: [{ layer: "events", status: "complete", count: 1 }],
+    coverage: {
+      start: "2026-12-18",
+      end: "2026-12-19",
+      timezone: "Europe/Berlin",
+      complete: true,
+    },
+    next_cursor: null,
+  });
+  vi.spyOn(apiClient, "calendarRequests").mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  });
+  const chores = vi.spyOn(apiClient, "listChildren");
+  render(
+    page({
+      ...auth,
+      moduleKeys: ["calendar"],
+      manageableModuleKeys: ["calendar"],
+    }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Family schedule" }),
+  ).toBeVisible();
+  expect(await screen.findByText("Library club")).toBeVisible();
+  expect(
+    screen.getAllByRole("link", { name: "Open Calendar" })[0],
+  ).toHaveAttribute("href", expect.stringContaining("/calendar"));
+  expect(chores).not.toHaveBeenCalled();
+});

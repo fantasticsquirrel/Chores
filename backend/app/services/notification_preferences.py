@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 from app.models import NotificationPreference
 from app.modules import MODULE_CHORES
 
+MODULE_CALENDAR = "calendar"
+
 DEFAULT_CHORE_NOTIFICATION_SETTINGS: dict[str, Any] = {
     "in_app_enabled": True,
     "push_enabled": False,
@@ -23,9 +25,27 @@ DEFAULT_CHORE_NOTIFICATION_SETTINGS: dict[str, Any] = {
     "quiet_hours_end": "07:00",
 }
 
+DEFAULT_CALENDAR_NOTIFICATION_SETTINGS: dict[str, Any] = {
+    "in_app_enabled": True,
+    "browser_push_enabled": False,
+    "native_push_enabled": False,
+    "invitations": True,
+    "upcoming": True,
+    "request_decisions": True,
+    "changes": True,
+    "cancellations": True,
+    "conflict_alerts": True,
+    "morning_digest": False,
+    "weekly_digest": False,
+    "quiet_hours_enabled": True,
+    "quiet_hours_start": "21:00",
+    "quiet_hours_end": "07:00",
+    "quiet_hours_timezone": "UTC",
+}
 
-def _merged_settings(raw: str | None) -> dict[str, Any]:
-    values = dict(DEFAULT_CHORE_NOTIFICATION_SETTINGS)
+
+def _merged_settings(raw: str | None, defaults: dict[str, Any] = DEFAULT_CHORE_NOTIFICATION_SETTINGS) -> dict[str, Any]:
+    values = dict(defaults)
     if raw:
         try:
             decoded = json.loads(raw)
@@ -37,21 +57,40 @@ def _merged_settings(raw: str | None) -> dict[str, Any]:
 
 
 def get_user_notification_settings(session: Session, user_id: int) -> dict[str, dict[str, Any]]:
-    row = session.scalar(select(NotificationPreference).where(
+    rows = {row.module_key: row for row in session.scalars(select(NotificationPreference).where(
         NotificationPreference.user_id == user_id,
-        NotificationPreference.module_key == MODULE_CHORES,
-    ))
-    return {MODULE_CHORES: _merged_settings(row.settings_json if row else None)}
+        NotificationPreference.module_key.in_((MODULE_CHORES, MODULE_CALENDAR)),
+    )).all()}
+    return {
+        MODULE_CHORES: _merged_settings(rows.get(MODULE_CHORES).settings_json if rows.get(MODULE_CHORES) else None),
+        MODULE_CALENDAR: _merged_settings(
+            rows.get(MODULE_CALENDAR).settings_json if rows.get(MODULE_CALENDAR) else None,
+            DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+        ),
+    }
 
 
 def update_user_notification_settings(session: Session, user_id: int, module_key: str, updates: dict[str, Any]) -> dict[str, Any]:
-    if module_key != MODULE_CHORES:
+    if module_key not in {MODULE_CHORES, MODULE_CALENDAR}:
         raise ValueError("Unsupported notification module.")
+    if module_key == MODULE_CALENDAR:
+        for key in ("quiet_hours_start", "quiet_hours_end"):
+            if key in updates and updates[key] is not None:
+                try:
+                    time.fromisoformat(str(updates[key]))
+                except ValueError as exc:
+                    raise ValueError("Calendar quiet hours must use HH:MM.") from exc
+        if updates.get("quiet_hours_timezone") is not None:
+            try:
+                ZoneInfo(str(updates["quiet_hours_timezone"]))
+            except ZoneInfoNotFoundError as exc:
+                raise ValueError("Unknown quiet-hours timezone.") from exc
     row = session.scalar(select(NotificationPreference).where(
         NotificationPreference.user_id == user_id,
         NotificationPreference.module_key == module_key,
     ))
-    settings = _merged_settings(row.settings_json if row else None)
+    defaults = DEFAULT_CHORE_NOTIFICATION_SETTINGS if module_key == MODULE_CHORES else DEFAULT_CALENDAR_NOTIFICATION_SETTINGS
+    settings = _merged_settings(row.settings_json if row else None, defaults)
     settings.update({key: value for key, value in updates.items() if value is not None and key in settings})
     now = datetime.now(UTC)
     if row is None:
@@ -63,11 +102,23 @@ def update_user_notification_settings(session: Session, user_id: int, module_key
     return settings
 
 
+def notification_channel_enabled(settings: dict[str, Any], channel: str) -> bool:
+    if channel == "in_app":
+        return settings.get("in_app_enabled") is not False
+    if channel == "browser_push":
+        return settings.get("browser_push_enabled", settings.get("push_enabled", False)) is True
+    if channel == "native_push":
+        return settings.get("native_push_enabled", settings.get("push_enabled", False)) is True
+    return False
+
+
 def quiet_hours_end(
     now: datetime,
     timezone_name: str,
     settings: dict[str, Any],
 ) -> datetime | None:
+    if settings.get("quiet_hours_enabled") is False:
+        return None
     start_raw = settings.get("quiet_hours_start") or ""
     end_raw = settings.get("quiet_hours_end") or ""
     if not start_raw or not end_raw or start_raw == end_raw:
@@ -92,8 +143,11 @@ def quiet_hours_end(
 
 __all__ = [
     "DEFAULT_CHORE_NOTIFICATION_SETTINGS",
+    "DEFAULT_CALENDAR_NOTIFICATION_SETTINGS",
+    "MODULE_CALENDAR",
     "MODULE_CHORES",
     "get_user_notification_settings",
     "quiet_hours_end",
+    "notification_channel_enabled",
     "update_user_notification_settings",
 ]

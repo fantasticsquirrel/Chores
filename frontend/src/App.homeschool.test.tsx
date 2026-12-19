@@ -118,13 +118,41 @@ describe("Homeschool page", () => {
     mockHomeschoolApi();
     vi.mocked(apiClient.getMyModules).mockResolvedValue({ modules: [{ key: "homeschool", name: "Homeschool", description: "", can_manage: false }] });
     const save = vi.spyOn(apiClient, "upsertHomeschoolAttendance");
-    render(<MemoryRouter initialEntries={["/homeschool?attendance=2026-09-02"]}><App /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={["/homeschool?attendance=2026-09-02&child=1"]}><App /></MemoryRouter>);
     await screen.findByText("View attendance for the selected child.");
     await screen.findByText("Children: Maya");
+    const calendar = screen.getByRole("heading", { name: "Attendance Calendar" }).closest("article");
+    expect(calendar).not.toBeNull();
+    await waitFor(() =>
+      expect(within(calendar as HTMLElement).getByLabelText("Child")).toHaveValue("1"),
+    );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /no attendance recorded/ })[0]).toBeDisabled();
+    expect(within(calendar as HTMLElement).getAllByRole("button", { name: /no attendance recorded/ })[0]).toBeDisabled();
     expect(screen.getByRole("button", { name: "Export Semester PDF" })).toBeEnabled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("fails closed for a view-only direct attendance query without a child", async () => {
+    mockHomeschoolApi();
+    vi.mocked(apiClient.getMyModules).mockResolvedValue({ modules: [{ key: "homeschool", name: "Homeschool", description: "", can_manage: false }] });
+    const save = vi.spyOn(apiClient, "upsertHomeschoolAttendance");
+    render(<MemoryRouter initialEntries={["/homeschool?attendance=2026-09-02&mode=view"]}><App /></MemoryRouter>);
+    await screen.findByText("View attendance for the selected child.");
+    await screen.findByText("Children: Maya");
+    expect(apiClient.listHomeschoolAttendance).toHaveBeenCalledWith(1);
+    const calendar = screen.getByRole("heading", { name: "Attendance Calendar" }).closest("article");
+    expect(calendar).not.toBeNull();
+    await waitFor(() =>
+      expect(within(calendar as HTMLElement).getByLabelText("Child")).toHaveValue(""),
+    );
+    expect(within(calendar as HTMLElement).getByText("Attendance log (0)")).toBeVisible();
+    expect(within(calendar as HTMLElement).getAllByRole("button", { name: /no attendance recorded/ })[0]).toBeDisabled();
+    expect(screen.getByText("Select a child above to preview a summary.")).toBeVisible();
+    expect(screen.queryByRole("list", { name: "Subject summary rows" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Export Semester PDF" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -556,7 +584,13 @@ describe("Homeschool page", () => {
     );
 
     await screen.findByText("Children: Maya");
-    fireEvent.click(screen.getByText("Attendance log (1)"));
+    const calendar = screen.getByRole("heading", { name: "Attendance Calendar" }).closest("article");
+    expect(calendar).not.toBeNull();
+    await waitFor(() =>
+      expect(within(calendar as HTMLElement).getByLabelText("Child")).toHaveValue("1"),
+    );
+    const attendanceLog = await within(calendar as HTMLElement).findByText("Attendance log (1)");
+    fireEvent.click(attendanceLog);
     const attendanceEntries = await screen.findByRole("list", {
       name: "Attendance entries",
     });
@@ -584,7 +618,15 @@ describe("Homeschool page", () => {
       </MemoryRouter>,
     );
 
-    const comments = await screen.findByRole("list", { name: "Day comments" });
+    await screen.findByText("Children: Maya");
+    const calendar = screen.getByRole("heading", { name: "Attendance Calendar" }).closest("article");
+    expect(calendar).not.toBeNull();
+    await waitFor(() =>
+      expect(within(calendar as HTMLElement).getByLabelText("Child")).toHaveValue("1"),
+    );
+    const comments = await within(calendar as HTMLElement).findByRole("list", {
+      name: "Day comments",
+    });
     expect(within(comments).getByText("Good focus")).toBeVisible();
     fireEvent.click(within(comments).getByRole("button", { name: "Clear" }));
 

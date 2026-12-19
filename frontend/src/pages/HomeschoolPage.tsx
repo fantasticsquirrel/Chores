@@ -1,17 +1,26 @@
 import type { FormEvent, ReactElement } from "react";
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
 import { DiscoveryReviewPanel } from "../features/homeschool/components/DiscoveryReviewPanel";
 import { AttendanceDialog } from "../features/homeschool/components/AttendanceDialog";
-import { isAttendanceDate, nextSubjectColor } from "../features/homeschool/lib/attendance";
+import { nextSubjectColor } from "../features/homeschool/lib/attendance";
+import { useAttendanceCalendarNavigation } from "../features/homeschool/hooks/useAttendanceCalendarNavigation";
+import { useHomeschoolRecordActions } from "../features/homeschool/hooks/useHomeschoolRecordActions";
 
-import { apiClient, type HomeschoolSemester, type HomeschoolSubject } from "../api";
+import {
+  apiClient,
+  type HomeschoolSemester,
+  type HomeschoolSubject,
+} from "../api";
 import { useAuth } from "../auth/useAuth";
 import { ButtonLink, Card, InlineNotice } from "../ui";
-import { todayISO, toYearMonth } from "./homeschool/dateUtils";
+import { todayISO } from "./homeschool/dateUtils";
 import { AttendanceCalendar } from "./homeschool/AttendanceCalendar";
 import { HomeschoolSummary } from "./homeschool/HomeschoolSummary";
-import { HomeschoolForms, type DayCommentFormState, type GradeFormState } from "./homeschool/HomeschoolForms";
+import {
+  HomeschoolForms,
+  type DayCommentFormState,
+  type GradeFormState,
+} from "./homeschool/HomeschoolForms";
 import { HomeschoolStatus } from "./homeschool/HomeschoolStatus";
 import { useHomeschoolData } from "./homeschool/useHomeschoolData";
 import { formatApiError } from "../lib/errors";
@@ -21,33 +30,42 @@ function confirmDestructiveAction(message: string): boolean {
 }
 
 export function HomeschoolPage(): ReactElement {
-  const { user, manageableModuleKeys } = useAuth();
+  const { user, moduleKeys, manageableModuleKeys } = useAuth();
   const canManage = manageableModuleKeys.includes("homeschool");
   const householdId = user?.household_id ?? null;
-  const { data: state, refresh, applyAttendanceRecord } = useHomeschoolData(householdId);
+  const {
+    data: state,
+    refresh,
+    applyAttendanceRecord,
+  } = useHomeschoolData(householdId);
   const [semesterName, setSemesterName] = useState("");
   const [semesterStart, setSemesterStart] = useState(todayISO());
   const [semesterEnd, setSemesterEnd] = useState(todayISO());
   const [subjectName, setSubjectName] = useState("");
   const [subjectColorOverride, setSubjectColor] = useState<string | null>(null);
   const subjectColor = subjectColorOverride ?? nextSubjectColor(state.subjects);
-  const [editingSemesterId, setEditingSemesterId] = useState<number | null>(null);
+  const [editingSemesterId, setEditingSemesterId] = useState<number | null>(
+    null,
+  );
   const [editingSubjectId, setEditingSubjectId] = useState<number | null>(null);
-  const [calendarYearMonth, setCalendarYearMonth] = useState(toYearMonth(todayISO()));
   const [reportSemesterId, setReportSemesterId] = useState("");
-  const [calendarChildId, setCalendarChildId] = useState("");
-  const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
-  const requestedDate = searchParams.get("attendance");
-  const selectedCalendarDate = isAttendanceDate(requestedDate) ? requestedDate : null;
-  function setSelectedCalendarDate(date: string | null): void {
-    setSearchParams((previous) => {
-      const next = new URLSearchParams(previous);
-      if (date === null) next.delete("attendance");
-      else next.set("attendance", date);
-      return next;
-    }, { replace: date === null });
-  }
+  const {
+    calendarChildId,
+    calendarYearMonth,
+    closeEditor: closeAttendanceEditor,
+    editorDate: attendanceEditorDate,
+    focusedDate: focusedAttendanceDate,
+    locationKey,
+    plannedOccurrences,
+    returnTarget,
+    setCalendarChildId,
+    setCalendarYearMonth,
+    setSelectedDate: setSelectedCalendarDate,
+  } = useAttendanceCalendarNavigation({
+    data: state,
+    householdId,
+    moduleKeys,
+  });
   const [dayComment, setDayComment] = useState<DayCommentFormState>({
     childId: "",
     date: todayISO(),
@@ -59,64 +77,105 @@ export function HomeschoolPage(): ReactElement {
     semesterId: "",
     grade: "",
   });
-  const [attendanceSaving, setAttendanceSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const {
+    actionError,
+    actionMessage,
+    attendanceSaving,
+    clearAttendance: handleClearAttendance,
+    clearDayComment: handleClearDayComment,
+    clearGrade: handleClearGrade,
+    saveDayComment: handleSaveDayComment,
+    saveGrade: handleSaveGrade,
+    setActionError,
+    setActionMessage,
+    setAttendanceSaving,
+  } = useHomeschoolRecordActions({
+    dayComment,
+    grade,
+    householdId,
+    refresh,
+  });
 
   const previousHousehold = useRef(householdId);
   const initializedForms = useRef<number | null>(null);
   useEffect(() => {
-    if (previousHousehold.current !== null && previousHousehold.current !== householdId) {
+    if (
+      previousHousehold.current !== null &&
+      previousHousehold.current !== householdId
+    ) {
       initializedForms.current = null;
-      setCalendarChildId(""); setReportSemesterId("");
-      setSubjectName(""); setSubjectColor(null); setEditingSubjectId(null);
-      setSemesterName(""); setSemesterStart(todayISO()); setSemesterEnd(todayISO()); setEditingSemesterId(null);
+      setReportSemesterId("");
+      setSubjectName("");
+      setSubjectColor(null);
+      setEditingSubjectId(null);
+      setSemesterName("");
+      setSemesterStart(todayISO());
+      setSemesterEnd(todayISO());
+      setEditingSemesterId(null);
       setDayComment({ childId: "", date: todayISO(), comment: "" });
       setGrade({ childId: "", subjectId: "", semesterId: "", grade: "" });
-      setActionError(null); setActionMessage(null);
-      setCalendarYearMonth(toYearMonth(todayISO()));
-      setSearchParams((previous) => { const next = new URLSearchParams(previous); next.delete("attendance"); return next; }, { replace: true });
+      setActionError(null);
+      setActionMessage(null);
     }
     previousHousehold.current = householdId;
-  }, [householdId, setSearchParams]);
+  }, [householdId, setActionError, setActionMessage]);
 
   useEffect(() => {
     if (state.loading || state.error || householdId === null) return;
     const initial = initializedForms.current !== householdId;
     initializedForms.current = householdId;
-    const reconcile = (value: string, rows: { id: number }[], allowEmpty = false) => {
+    const reconcile = (
+      value: string,
+      rows: { id: number }[],
+      allowEmpty = false,
+    ) => {
       if (value === "" && (allowEmpty || !initial)) return "";
-      return rows.some((row) => row.id.toString() === value) ? value : rows[0]?.id.toString() ?? "";
+      return rows.some((row) => row.id.toString() === value)
+        ? value
+        : (rows[0]?.id.toString() ?? "");
     };
-    setCalendarChildId((prev) => reconcile(prev, state.children));
     setReportSemesterId((prev) => reconcile(prev, state.semesters));
-    setDayComment((prev) => ({ ...prev, childId: reconcile(prev.childId, state.children) }));
-    setGrade((prev) => ({ ...prev, childId: reconcile(prev.childId, state.children), subjectId: reconcile(prev.subjectId, state.subjects), semesterId: reconcile(prev.semesterId, state.semesters, !initial) }));
-    if (editingSubjectId !== null && !state.subjects.some((subject) => subject.id === editingSubjectId)) {
-      setEditingSubjectId(null); setSubjectName(""); setSubjectColor(null);
+    setDayComment((prev) => ({
+      ...prev,
+      childId: reconcile(prev.childId, state.children),
+    }));
+    setGrade((prev) => ({
+      ...prev,
+      childId: reconcile(prev.childId, state.children),
+      subjectId: reconcile(prev.subjectId, state.subjects),
+      semesterId: reconcile(prev.semesterId, state.semesters, !initial),
+    }));
+    if (
+      editingSubjectId !== null &&
+      !state.subjects.some((subject) => subject.id === editingSubjectId)
+    ) {
+      setEditingSubjectId(null);
+      setSubjectName("");
+      setSubjectColor(null);
     }
-    if (editingSemesterId !== null && !state.semesters.some((semester) => semester.id === editingSemesterId)) {
-      setEditingSemesterId(null); setSemesterName(""); setSemesterStart(todayISO()); setSemesterEnd(todayISO());
+    if (
+      editingSemesterId !== null &&
+      !state.semesters.some((semester) => semester.id === editingSemesterId)
+    ) {
+      setEditingSemesterId(null);
+      setSemesterName("");
+      setSemesterStart(todayISO());
+      setSemesterEnd(todayISO());
     }
-  }, [householdId, state.loading, state.error, state.children, state.semesters, state.subjects, editingSubjectId, editingSemesterId]);
+  }, [
+    householdId,
+    state.loading,
+    state.error,
+    state.children,
+    state.semesters,
+    state.subjects,
+    editingSubjectId,
+    editingSemesterId,
+  ]);
 
-  const initializedCalendar = useRef("");
-  useEffect(() => {
-    if (state.loading || state.error) return;
-    const context = `${householdId}:${calendarChildId}`;
-    if (initializedCalendar.current === context) return;
-    initializedCalendar.current = context;
-    const selectedChild = calendarChildId || state.children[0]?.id.toString() || "";
-    const childAttendance = state.attendanceRecords
-      .filter((record) => selectedChild !== "" && record.child_id === Number(selectedChild))
-      .sort((a, b) => b.date.localeCompare(a.date));
-    const preferredDate = childAttendance[0]?.date ?? state.semesters[0]?.start_date;
-    if (preferredDate !== undefined) {
-      setCalendarYearMonth(toYearMonth(preferredDate));
-    }
-  }, [householdId, calendarChildId, state.attendanceRecords, state.children, state.semesters, state.loading, state.error]);
-
-  async function handleSaveSemester(event: FormEvent<HTMLFormElement>): Promise<void> {
+  async function handleSaveSemester(
+    event: FormEvent<HTMLFormElement>,
+  ): Promise<void> {
     event.preventDefault();
     if (householdId === null) return;
     setActionError(null);
@@ -128,11 +187,17 @@ export function HomeschoolPage(): ReactElement {
         start_date: semesterStart,
         end_date: semesterEnd,
       };
-      const saved = editingSemesterId === null
-        ? await apiClient.createHomeschoolSemester(payload)
-        : await apiClient.updateHomeschoolSemester(editingSemesterId, payload);
+      const saved =
+        editingSemesterId === null
+          ? await apiClient.createHomeschoolSemester(payload)
+          : await apiClient.updateHomeschoolSemester(
+              editingSemesterId,
+              payload,
+            );
       clearSemesterEdit();
-      setActionMessage(`${editingSemesterId === null ? "Created" : "Updated"} semester ${saved.name}.`);
+      setActionMessage(
+        `${editingSemesterId === null ? "Created" : "Updated"} semester ${saved.name}.`,
+      );
       refresh();
     } catch (error: unknown) {
       setActionError(formatApiError(error));
@@ -154,7 +219,11 @@ export function HomeschoolPage(): ReactElement {
   }
 
   async function handleDeleteSemester(semesterId: number): Promise<void> {
-    if (householdId === null || !confirmDestructiveAction("Delete this semester?")) return;
+    if (
+      householdId === null ||
+      !confirmDestructiveAction("Delete this semester?")
+    )
+      return;
     setActionError(null);
     setActionMessage(null);
     try {
@@ -167,7 +236,9 @@ export function HomeschoolPage(): ReactElement {
     }
   }
 
-  async function handleSaveSubject(event: FormEvent<HTMLFormElement>): Promise<void> {
+  async function handleSaveSubject(
+    event: FormEvent<HTMLFormElement>,
+  ): Promise<void> {
     event.preventDefault();
     if (householdId === null) return;
     setActionError(null);
@@ -178,11 +249,14 @@ export function HomeschoolPage(): ReactElement {
         name: subjectName,
         color: subjectColor,
       };
-      const saved = editingSubjectId === null
-        ? await apiClient.createHomeschoolSubject(payload)
-        : await apiClient.updateHomeschoolSubject(editingSubjectId, payload);
+      const saved =
+        editingSubjectId === null
+          ? await apiClient.createHomeschoolSubject(payload)
+          : await apiClient.updateHomeschoolSubject(editingSubjectId, payload);
       clearSubjectEdit();
-      setActionMessage(`${editingSubjectId === null ? "Created" : "Updated"} subject ${saved.name}.`);
+      setActionMessage(
+        `${editingSubjectId === null ? "Created" : "Updated"} subject ${saved.name}.`,
+      );
       refresh();
     } catch (error: unknown) {
       setActionError(formatApiError(error));
@@ -202,7 +276,11 @@ export function HomeschoolPage(): ReactElement {
   }
 
   async function handleDeleteSubject(subjectId: number): Promise<void> {
-    if (householdId === null || !confirmDestructiveAction("Delete this subject?")) return;
+    if (
+      householdId === null ||
+      !confirmDestructiveAction("Delete this subject?")
+    )
+      return;
     setActionError(null);
     setActionMessage(null);
     try {
@@ -215,94 +293,24 @@ export function HomeschoolPage(): ReactElement {
     }
   }
 
-  async function handleClearAttendance(attendanceId: number): Promise<void> {
-    if (householdId === null || !confirmDestructiveAction("Clear this attendance entry?")) return;
-    setActionError(null);
-    setActionMessage(null);
-    try {
-      await apiClient.deleteHomeschoolAttendance(attendanceId, householdId);
-      setActionMessage("Cleared attendance entry.");
-      refresh();
-    } catch (error: unknown) {
-      setActionError(formatApiError(error));
-    }
-  }
-
-  async function handleClearDayComment(commentId: number): Promise<void> {
-    if (householdId === null || !confirmDestructiveAction("Clear this day comment?")) return;
-    setActionError(null);
-    setActionMessage(null);
-    try {
-      await apiClient.deleteHomeschoolDayComment(commentId, householdId);
-      setActionMessage("Cleared day comment.");
-      refresh();
-    } catch (error: unknown) {
-      setActionError(formatApiError(error));
-    }
-  }
-
-  async function handleSaveDayComment(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (householdId === null || dayComment.childId === "") return;
-    setActionError(null);
-    setActionMessage(null);
-    try {
-      await apiClient.upsertHomeschoolDayComment({
-        household_id: householdId,
-        child_id: Number(dayComment.childId),
-        date: dayComment.date,
-        comment: dayComment.comment,
-      });
-      setActionMessage("Saved day comment.");
-      refresh();
-    } catch (error: unknown) {
-      setActionError(formatApiError(error));
-    }
-  }
-
-  async function handleClearGrade(gradeId: number): Promise<void> {
-    if (householdId === null || !confirmDestructiveAction("Clear this grade?")) return;
-    setActionError(null);
-    setActionMessage(null);
-    try {
-      await apiClient.deleteHomeschoolGrade(gradeId, householdId);
-      setActionMessage("Cleared grade.");
-      refresh();
-    } catch (error: unknown) {
-      setActionError(formatApiError(error));
-    }
-  }
-
-  async function handleSaveGrade(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (householdId === null || grade.childId === "" || grade.subjectId === "") return;
-    setActionError(null);
-    setActionMessage(null);
-    try {
-      await apiClient.upsertHomeschoolGrade({
-        household_id: householdId,
-        child_id: Number(grade.childId),
-        subject_id: Number(grade.subjectId),
-        semester_id: grade.semesterId === "" ? null : Number(grade.semesterId),
-        grade: grade.grade,
-      });
-      setActionMessage("Saved grade.");
-      refresh();
-    } catch (error: unknown) {
-      setActionError(formatApiError(error));
-    }
-  }
-
   const selectedChildAttendance = state.attendanceRecords.filter(
-    (record) => calendarChildId !== "" && record.child_id === Number(calendarChildId),
+    (record) =>
+      calendarChildId !== "" && record.child_id === Number(calendarChildId),
   );
   const selectedChildComments = state.dayComments.filter(
-    (comment) => calendarChildId !== "" && comment.child_id === Number(calendarChildId),
+    (comment) =>
+      calendarChildId !== "" && comment.child_id === Number(calendarChildId),
   );
   const selectedChildGrades = state.grades.filter(
-    (record) => calendarChildId !== "" && record.child_id === Number(calendarChildId),
+    (record) =>
+      calendarChildId !== "" && record.child_id === Number(calendarChildId),
   );
-  const selectedSemester = state.semesters.find((semester) => semester.id.toString() === reportSemesterId) ?? state.semesters[0] ?? null;
+  const selectedSemester =
+    state.semesters.find(
+      (semester) => semester.id.toString() === reportSemesterId,
+    ) ??
+    state.semesters[0] ??
+    null;
 
   return (
     <section className="dashboard-grid" aria-label="Homeschool module">
@@ -310,22 +318,30 @@ export function HomeschoolPage(): ReactElement {
         <div className="panel-header-row">
           <div>
             <h1>Homeschool</h1>
+            {returnTarget ? (
+              <ButtonLink variant="secondary" to={returnTarget}>
+                Return to Calendar
+              </ButtonLink>
+            ) : null}
           </div>
         </div>
       </Card>
 
-      {canManage && manageableModuleKeys.includes("discovery-lab") && <DiscoveryReviewPanel subjects={state.subjects} refresh={refresh} />}
+      {canManage && manageableModuleKeys.includes("discovery-lab") && (
+        <DiscoveryReviewPanel subjects={state.subjects} refresh={refresh} />
+      )}
 
       <AttendanceCalendar
         canManage={canManage}
         saving={attendanceSaving}
         calendarYearMonth={calendarYearMonth}
         calendarChildId={calendarChildId}
-        children={state.children}
+        children={state.children.filter((child) => child.active)}
         selectedChildAttendance={selectedChildAttendance}
         selectedChildComments={selectedChildComments}
         subjects={state.subjects}
-        selectedDate={selectedCalendarDate}
+        selectedDate={focusedAttendanceDate}
+        plannedOccurrences={plannedOccurrences}
         onMonthChange={(yearMonth) => {
           setCalendarYearMonth(yearMonth);
           setSelectedCalendarDate(null);
@@ -337,26 +353,53 @@ export function HomeschoolPage(): ReactElement {
         onDaySelect={(date, comment) => {
           if (!canManage) return;
           setSelectedCalendarDate(date);
-          setDayComment((prev) => ({ ...prev, childId: calendarChildId || prev.childId, date, comment }));
+          setDayComment((prev) => ({
+            ...prev,
+            childId: calendarChildId || prev.childId,
+            date,
+            comment,
+          }));
         }}
-        onClearAttendance={(attendanceId) => void handleClearAttendance(attendanceId)}
+        onClearAttendance={(attendanceId) =>
+          void handleClearAttendance(attendanceId)
+        }
         onClearDayComment={(commentId) => void handleClearDayComment(commentId)}
       />
 
-      {attendanceSaving && selectedCalendarDate === null ? <p role="status">Saving attendance. Please wait before opening another day.</p> : null}
-      {state.error !== null ? <InlineNotice variant="error">Could not load homeschool data: {state.error}</InlineNotice> : null}
-      {actionError !== null ? <InlineNotice variant="error">Homeschool action failed: {actionError}</InlineNotice> : null}
-      {actionMessage !== null ? <InlineNotice>{actionMessage}</InlineNotice> : null}
-      {canManage && selectedCalendarDate !== null && householdId !== null && state.children.some((child) => child.id === Number(calendarChildId)) ? (
+      {attendanceSaving && attendanceEditorDate === null ? (
+        <p role="status">
+          Saving attendance. Please wait before opening another day.
+        </p>
+      ) : null}
+      {state.error !== null ? (
+        <InlineNotice variant="error">
+          Could not load homeschool data: {state.error}
+        </InlineNotice>
+      ) : null}
+      {actionError !== null ? (
+        <InlineNotice variant="error">
+          Homeschool action failed: {actionError}
+        </InlineNotice>
+      ) : null}
+      {actionMessage !== null ? (
+        <InlineNotice>{actionMessage}</InlineNotice>
+      ) : null}
+      {canManage &&
+      attendanceEditorDate !== null &&
+      householdId !== null &&
+      state.children.some((child) => child.id === Number(calendarChildId)) ? (
         <AttendanceDialog
-          key={`${householdId}:${calendarChildId}:${selectedCalendarDate}:${location.key}`}
+          key={`${householdId}:${calendarChildId}:${attendanceEditorDate}:${locationKey}`}
           householdId={householdId}
           childId={Number(calendarChildId)}
-          childName={state.children.find((child) => child.id === Number(calendarChildId))?.name ?? "Child"}
-          date={selectedCalendarDate}
+          childName={
+            state.children.find((child) => child.id === Number(calendarChildId))
+              ?.name ?? "Child"
+          }
+          date={attendanceEditorDate}
           subjects={state.subjects}
           records={state.attendanceRecords}
-          onClose={() => setSelectedCalendarDate(null)}
+          onClose={closeAttendanceEditor}
           onSaved={refresh}
           onRecordSaved={applyAttendanceRecord}
           onSavingChange={setAttendanceSaving}
@@ -379,8 +422,12 @@ export function HomeschoolPage(): ReactElement {
       <div className="dashboard-section-header">
         <h2>Setup & Records</h2>
         <div className="quick-actions">
-          <ButtonLink variant="secondary" to="/parent/children">Review Linked Children</ButtonLink>
-          <ButtonLink variant="secondary" to="/admin/dashboard">Module Access</ButtonLink>
+          <ButtonLink variant="secondary" to="/parent/children">
+            Review Linked Children
+          </ButtonLink>
+          <ButtonLink variant="secondary" to="/admin/dashboard">
+            Module Access
+          </ButtonLink>
         </div>
       </div>
 
@@ -417,7 +464,9 @@ export function HomeschoolPage(): ReactElement {
         onSemesterEndChange={setSemesterEnd}
         onSubjectNameChange={setSubjectName}
         onSubjectColorChange={setSubjectColor}
-        onDayCommentChange={(patch) => setDayComment((prev) => ({ ...prev, ...patch }))}
+        onDayCommentChange={(patch) =>
+          setDayComment((prev) => ({ ...prev, ...patch }))
+        }
         onGradeChange={(patch) => setGrade((prev) => ({ ...prev, ...patch }))}
         onCancelSemesterEdit={clearSemesterEdit}
         onCancelSubjectEdit={clearSubjectEdit}

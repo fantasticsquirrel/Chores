@@ -3,6 +3,7 @@ import type {
   NativePushSubscriptionCreate,
   NativePushSubscriptionListResponse,
   NativePushSubscriptionResponse,
+  NotificationItem,
   NotificationListResponse,
   NotificationSettingResponse,
   NotificationSettingsByModule,
@@ -34,6 +35,13 @@ export abstract class FamilyNotificationApiEndpoints extends FamilySupportApiEnd
     params: { unread?: number; limit?: number } = {},
   ): Promise<NotificationListResponse> {
     return this.get<NotificationListResponse>("/notifications", params);
+  }
+
+  async getNotification(id: number): Promise<NotificationItem> {
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new RangeError("Notification ID must be a positive safe integer.");
+    }
+    return this.get<NotificationItem>(`/notifications/${id}`);
   }
 
   async markNotificationRead(notificationId: number): Promise<void> {

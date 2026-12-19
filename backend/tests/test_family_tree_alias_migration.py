@@ -7,6 +7,12 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 
+from calendar_schema_assertions import (
+    APPROVED_HEAD_ADDITIVE_TABLES,
+    CALENDAR_TABLES_THROUGH_0041,
+    EXPECTED_MODULE_DEFINITIONS,
+)
+
 
 def config():
     root = Path(__file__).resolve().parents[1]
@@ -68,17 +74,40 @@ def test_alias_history_migration_preserves_existing_rows_and_unfiltered_schema(t
     with engine.connect() as c:
         from app.models import RETAINED_HOMESCHOOL_TABLES
         after_head = snapshot(c)
-        assert set(after_head) == set(previous_head) | {table.name for table in RETAINED_HOMESCHOOL_TABLES} | {"discovery_exploration_access", "discovery_packages", "discovery_package_versions", "discovery_package_grants", "household_payment_settings", "plan_rates", "discovery_completions"}
+        assert set(after_head) == set(previous_head) | APPROVED_HEAD_ADDITIVE_TABLES
+        assert {name for name in after_head if name.startswith("calendar_")} == CALENDAR_TABLES_THROUGH_0041
         for name, old in previous_head.items():
             if name in {"modules", "household_module_access"}:
                 assert after_head[name][0] == old[0], name
                 assert all(row in after_head[name][1] for row in old[1]), name
                 added = [row for row in after_head[name][1] if row not in old[1]]
-                assert all("discovery-lab" in row for row in added), name
+                if name == "modules":
+                    prior_keys = {row[0] for row in old[1]}
+                    expected_keys = set(EXPECTED_MODULE_DEFINITIONS) - prior_keys
+                    assert {row[0] for row in added} == expected_keys
+                    assert len(added) == len(expected_keys)
+                    assert all(
+                        tuple(row[1:]) == EXPECTED_MODULE_DEFINITIONS[row[0]]
+                        for row in added
+                    )
+                else:
+                    household_ids = {row[0] for row in previous_head["households"][1]}
+                    prior_pairs = {(row[0], row[1]) for row in old[1]}
+                    expected_pairs = {
+                        (household_id, module_key)
+                        for household_id in household_ids
+                        for module_key in EXPECTED_MODULE_DEFINITIONS
+                        if (household_id, module_key) not in prior_pairs
+                    }
+                    assert {(row[0], row[1]) for row in added} == expected_pairs
+                    assert len(added) == len(expected_pairs)
+                    assert all(row[2] == 0 for row in added)
             else:
                 assert after_head[name] == old, name
         for table in RETAINED_HOMESCHOOL_TABLES:
             assert after_head[table.name][1] == []
-        assert c.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '20261213_0034'
+        for table_name in CALENDAR_TABLES_THROUGH_0041:
+            assert after_head[table_name][1] == []
+        assert c.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '20261219_0041'
     command.check(cfg)
     engine.dispose()

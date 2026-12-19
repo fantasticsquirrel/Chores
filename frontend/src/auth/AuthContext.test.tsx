@@ -14,6 +14,8 @@ vi.mock("../modules/registry", () => ({
     { key: "recipes", roles: ["PARENT_ADMIN", "PARENT"] },
     { key: "admin", roles: ["PARENT_ADMIN"] },
     { key: "family-tree", roles: ["PARENT_ADMIN", "PARENT", "CHILD"] },
+    { key: "calendar", roles: ["PARENT_ADMIN", "PARENT", "CHILD"] },
+    { key: "discovery-lab", roles: ["PARENT_ADMIN", "PARENT"] },
   ],
 }));
 
@@ -61,6 +63,34 @@ function modules(canManage?: boolean): ModulesResponse {
   };
 }
 
+function modulesWithCalendar(canManage?: boolean): ModulesResponse {
+  return {
+    modules: [
+      ...modules(true).modules,
+      {
+        key: "calendar",
+        name: "Calendar",
+        description: "",
+        ...(canManage === undefined ? {} : { can_manage: canManage }),
+      },
+    ],
+  };
+}
+
+function modulesWithDiscoveryLab(canManage?: boolean): ModulesResponse {
+  return {
+    modules: [
+      ...modules(true).modules,
+      {
+        key: "discovery-lab",
+        name: "Discovery Lab",
+        description: "Hands-on household explorations",
+        ...(canManage === undefined ? {} : { can_manage: canManage }),
+      },
+    ],
+  };
+}
+
 function wrapper({ children }: { children: ReactNode }) {
   return <AuthProvider>{children}</AuthProvider>;
 }
@@ -82,6 +112,16 @@ async function authenticatedProvider(role: AuthUser["role"] = "PARENT") {
 function expectNoFamilyTree(access: ReturnType<typeof useAuth>) {
   expect(access.moduleKeys).not.toContain("family-tree");
   expect(access.manageableModuleKeys).not.toContain("family-tree");
+}
+
+function expectNoCalendar(access: ReturnType<typeof useAuth>) {
+  expect(access.moduleKeys).not.toContain("calendar");
+  expect(access.manageableModuleKeys).not.toContain("calendar");
+}
+
+function expectNoDiscoveryLab(access: ReturnType<typeof useAuth>) {
+  expect(access.moduleKeys).not.toContain("discovery-lab");
+  expect(access.manageableModuleKeys).not.toContain("discovery-lab");
 }
 
 describe("FT-0 web authentication module discovery", () => {
@@ -107,6 +147,7 @@ describe("FT-0 web authentication module discovery", () => {
       const { result } = renderHook(useAuth, { wrapper });
       await waitFor(() => expect(result.current.status).toBe("authenticated"));
       expectNoFamilyTree(result.current);
+      expectNoCalendar(result.current);
       const expected =
         role === "CHILD"
           ? ["chores"]
@@ -125,11 +166,195 @@ describe("FT-0 web authentication module discovery", () => {
     act(() => result.current.setAuthenticatedSession(session()));
     expect(result.current.status).toBe("authenticated");
     expectNoFamilyTree(result.current);
+    expectNoCalendar(result.current);
     expect(result.current.moduleKeys).toEqual(["chores", "recipes"]);
     expect(result.current.manageableModuleKeys).toEqual(["chores", "recipes"]);
     await act(async () => discovery.reject(new Error("Unavailable")));
     expectNoFamilyTree(result.current);
     expect(result.current.moduleKeys).toEqual(["chores", "recipes"]);
+  });
+
+  it("does not grant Discovery Lab during PARENT_ADMIN login discovery or when omitted", async () => {
+    const { result } = await anonymousProvider();
+    const discovery = deferred<ModulesResponse>();
+    vi.mocked(apiClient.getMyModules).mockReturnValue(discovery.promise);
+    act(() =>
+      result.current.setAuthenticatedSession(session(1, "PARENT_ADMIN")),
+    );
+    expect(result.current.status).toBe("authenticated");
+    expectNoDiscoveryLab(result.current);
+    expect(result.current.moduleKeys).toEqual(["chores", "recipes", "admin"]);
+    expect(result.current.manageableModuleKeys).toEqual([
+      "chores",
+      "recipes",
+      "admin",
+    ]);
+
+    await act(async () => discovery.resolve(modules(true)));
+    expectNoDiscoveryLab(result.current);
+  });
+
+  it("does not grant Discovery Lab after PARENT_ADMIN login discovery fails", async () => {
+    const { result } = await anonymousProvider();
+    const discovery = deferred<ModulesResponse>();
+    vi.mocked(apiClient.getMyModules).mockReturnValue(discovery.promise);
+    act(() =>
+      result.current.setAuthenticatedSession(session(1, "PARENT_ADMIN")),
+    );
+
+    await act(async () =>
+      discovery.reject(new Error("Discovery Lab registry unavailable")),
+    );
+    expectNoDiscoveryLab(result.current);
+    expect(result.current.moduleKeys).toEqual(["chores", "recipes", "admin"]);
+    expect(result.current.manageableModuleKeys).toEqual([
+      "chores",
+      "recipes",
+      "admin",
+    ]);
+  });
+
+  it.each([undefined, false, true])(
+    "grants discovered Discovery Lab view and requires exactly true manage on PARENT_ADMIN login (%s)",
+    async (canManage) => {
+      const { result } = await anonymousProvider();
+      vi.mocked(apiClient.getMyModules).mockResolvedValue(
+        modulesWithDiscoveryLab(canManage),
+      );
+      act(() =>
+        result.current.setAuthenticatedSession(session(1, "PARENT_ADMIN")),
+      );
+      await waitFor(() =>
+        expect(result.current.moduleKeys).toContain("discovery-lab"),
+      );
+      expect(
+        result.current.manageableModuleKeys.includes("discovery-lab"),
+      ).toBe(canManage === true);
+    },
+  );
+
+  it("clears Discovery Lab after a failed refresh and restores discovered access", async () => {
+    vi.mocked(apiClient.getCurrentSession).mockResolvedValue(
+      session(1, "PARENT_ADMIN"),
+    );
+    vi.mocked(apiClient.getMyModules).mockResolvedValue(
+      modulesWithDiscoveryLab(true),
+    );
+    const { result } = renderHook(useAuth, { wrapper });
+    await waitFor(() =>
+      expect(result.current.manageableModuleKeys).toContain("discovery-lab"),
+    );
+
+    const error = new Error("Discovery Lab registry unavailable");
+    vi.mocked(apiClient.getMyModules).mockRejectedValue(error);
+    await act(async () => {
+      await expect(result.current.refreshModuleAccess()).rejects.toBe(error);
+    });
+    expectNoDiscoveryLab(result.current);
+
+    vi.mocked(apiClient.getMyModules).mockResolvedValue(
+      modulesWithDiscoveryLab(true),
+    );
+    await act(async () => result.current.refreshModuleAccess());
+    expect(result.current.moduleKeys).toContain("discovery-lab");
+    expect(result.current.manageableModuleKeys).toContain("discovery-lab");
+  });
+
+  it.each(["PARENT", "PARENT_ADMIN", "CHILD"] as const)(
+    "grants Calendar view only from discovery and manage only when exactly true for %s",
+    async (role) => {
+      for (const canManage of [undefined, false, true]) {
+        vi.mocked(apiClient.getCurrentSession).mockResolvedValue(
+          session(1, role),
+        );
+        vi.mocked(apiClient.getMyModules).mockResolvedValue(
+          modulesWithCalendar(canManage),
+        );
+        const { result, unmount } = renderHook(useAuth, { wrapper });
+        await waitFor(() =>
+          expect(result.current.status).toBe("authenticated"),
+        );
+        expect(result.current.moduleKeys).toContain("calendar");
+        expect(result.current.manageableModuleKeys.includes("calendar")).toBe(
+          canManage === true,
+        );
+        unmount();
+      }
+    },
+  );
+
+  it("clears Calendar after the latest refresh fails and restores it on retry", async () => {
+    vi.mocked(apiClient.getCurrentSession).mockResolvedValue(session());
+    vi.mocked(apiClient.getMyModules).mockResolvedValue(
+      modulesWithCalendar(true),
+    );
+    const { result } = renderHook(useAuth, { wrapper });
+    await waitFor(() =>
+      expect(result.current.manageableModuleKeys).toContain("calendar"),
+    );
+
+    const error = new Error("Calendar discovery unavailable");
+    vi.mocked(apiClient.getMyModules).mockRejectedValue(error);
+    await act(async () => {
+      await expect(result.current.refreshModuleAccess()).rejects.toBe(error);
+    });
+    expectNoCalendar(result.current);
+    expect(result.current.moduleKeys).toEqual(["chores", "recipes"]);
+    expect(result.current.manageableModuleKeys).toEqual(["chores"]);
+
+    vi.mocked(apiClient.getMyModules).mockResolvedValue(
+      modulesWithCalendar(true),
+    );
+    await act(async () => result.current.refreshModuleAccess());
+    expect(result.current.moduleKeys).toContain("calendar");
+    expect(result.current.manageableModuleKeys).toContain("calendar");
+  });
+
+  it("a stale Calendar success cannot replace a newer failed refresh", async () => {
+    vi.mocked(apiClient.getCurrentSession).mockResolvedValue(session());
+    vi.mocked(apiClient.getMyModules).mockResolvedValue(
+      modulesWithCalendar(true),
+    );
+    const { result } = renderHook(useAuth, { wrapper });
+    await waitFor(() =>
+      expect(result.current.manageableModuleKeys).toContain("calendar"),
+    );
+
+    const stale = deferred<ModulesResponse>();
+    const error = new Error("Latest refresh failed");
+    vi.mocked(apiClient.getMyModules)
+      .mockReturnValueOnce(stale.promise)
+      .mockRejectedValueOnce(error);
+    let staleRefresh!: Promise<void>;
+    act(() => {
+      staleRefresh = result.current.refreshModuleAccess();
+    });
+    await act(async () => {
+      await expect(result.current.refreshModuleAccess()).rejects.toBe(error);
+    });
+    expectNoCalendar(result.current);
+    await act(async () => {
+      stale.resolve(modulesWithCalendar(true));
+      await staleRefresh;
+    });
+    expectNoCalendar(result.current);
+  });
+
+  it("removes Calendar view and manage when discovery revokes it", async () => {
+    vi.mocked(apiClient.getCurrentSession).mockResolvedValue(session());
+    vi.mocked(apiClient.getMyModules).mockResolvedValue(
+      modulesWithCalendar(true),
+    );
+    const { result } = renderHook(useAuth, { wrapper });
+    await waitFor(() =>
+      expect(result.current.manageableModuleKeys).toContain("calendar"),
+    );
+
+    vi.mocked(apiClient.getMyModules).mockResolvedValue({ modules: [] });
+    await act(async () => result.current.refreshModuleAccess());
+    expectNoCalendar(result.current);
+    expect(result.current.moduleKeys).toEqual([]);
+    expect(result.current.manageableModuleKeys).toEqual([]);
   });
 
   it.each([undefined, false, true])(
@@ -266,10 +491,11 @@ describe("FT-0 web authentication module discovery", () => {
       expect(apiClient.getMyModules).toHaveBeenCalledTimes(1),
     );
     act(() => result.current.setAuthenticatedSession(session(2, "CHILD")));
-    await act(async () => initial.resolve(modules(true)));
+    await act(async () => initial.resolve(modulesWithCalendar(true)));
     expect(result.current.user?.id).toBe(2);
     expect(result.current.status).toBe("authenticated");
     expectNoFamilyTree(result.current);
+    expectNoCalendar(result.current);
   });
 
   it.each(["clearSession", "logout"] as const)(
@@ -280,7 +506,7 @@ describe("FT-0 web authentication module discovery", () => {
       vi.mocked(apiClient.getMyModules).mockReturnValue(pending.promise);
       act(() => result.current.setAuthenticatedSession(session()));
       await act(async () => result.current[action]());
-      await act(async () => pending.resolve(modules(true)));
+      await act(async () => pending.resolve(modulesWithCalendar(true)));
       expect(result.current.status).toBe("anonymous");
       expect(result.current.user).toBeNull();
       expect(result.current.moduleKeys).toEqual([]);
@@ -364,13 +590,15 @@ describe("FT-0 web authentication module discovery", () => {
         expect(result.current.moduleKeys).toContain("family-tree"),
       );
       await act(async () => {
-        if (outcome === "resolve") oldRefresh.resolve({ modules: [] });
+        if (outcome === "resolve")
+          oldRefresh.resolve(modulesWithCalendar(true));
         else oldRefresh.reject(new Error("Old refresh failed"));
         await settled;
       });
       expect(result.current.user?.id).toBe(2);
       expect(result.current.moduleKeys).toContain("family-tree");
       expect(result.current.manageableModuleKeys).toContain("family-tree");
+      expectNoCalendar(result.current);
     },
   );
 

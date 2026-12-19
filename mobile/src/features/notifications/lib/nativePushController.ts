@@ -2,6 +2,7 @@ import type { ApiClient } from "../../../api/client";
 import type { AuthSessionResponse, FamilyModule, NativePushPlatform, NativePushSubscriptionResponse, ExpoPushToken } from "../../../api/models";
 import type { AppTab } from "../../../navigation/types";
 import { relatedTab } from "./relatedTab";
+import type { RelatedNavigationContext } from "./relatedTab";
 
 export interface NativePushRuntime {
   platform: NativePushPlatform;
@@ -26,7 +27,7 @@ type Options = {
   modules: () => FamilyModule[];
   loadRuntime: () => Promise<NativePushRuntime | null>;
   onState: (state: NativePushState) => void;
-  onNavigate: (tab: AppTab) => void;
+  onNavigate: (tab: AppTab, context?: RelatedNavigationContext) => void;
 };
 const genericMessage = "You have a household notification.";
 
@@ -40,9 +41,11 @@ export class NativePushController {
   private optedIn = false;
   private runtime: NativePushRuntime | null = null;
   private enabled = false;
+  private pushAuthorized = false;
   private removeListeners?: () => void;
   private removeAuth?: () => void;
   private responseSequence = 0;
+  private calendarConsentOperation: string | null = null;
 
   constructor(private options: Options) {
     this.generation = options.api.authenticationGeneration;
@@ -68,8 +71,19 @@ export class NativePushController {
     this.optedIn = rows.length > 0;
     return rows;
   }
-  private hasPushPolicy(settings: Awaited<ReturnType<ApiClient["getNotificationSettings"]>>) {
-    return this.options.modules().some(module => settings[module.key]?.push_enabled === true);
+  private hasModule(key: string) {
+    return this.options.modules().some(module => module.key === key);
+  }
+  private async hasPushPolicy() {
+    if (this.hasModule("chores")) {
+      const settings = await this.authenticated(() => this.options.api.getNotificationSettings());
+      if (settings.chores?.push_enabled === true) return true;
+    }
+    if (this.hasModule("calendar")) {
+      const response = await this.authenticated(() => this.options.api.calendarReminderPreferences());
+      return response.preferences.channel_states.some(channel => channel.channel === "native_push" && channel.state === "enabled");
+    }
+    return false;
   }
   async start() {
     if (this.started || !this.current()) return;
@@ -85,6 +99,7 @@ export class NativePushController {
     this.removeListeners = undefined;
     this.runtime = null;
     this.enabled = false;
+    this.pushAuthorized = false;
     this.publish("loading", "Checking device notifications...");
     try {
       const config = await this.authenticated(() => this.options.api.getNativePushConfig());
@@ -92,6 +107,7 @@ export class NativePushController {
       await this.inventory();
       this.runtime = await this.options.loadRuntime();
       if (!this.current()) return;
+      let coldStart: { sequence: number; response: Promise<unknown> } | null = null;
       if (this.runtime) {
         const sequence = this.responseSequence;
         this.removeListeners = this.runtime.listen(data => { void this.response(data); }, () => {
@@ -99,19 +115,26 @@ export class NativePushController {
         }, () => {
           if (this.optedIn && this.current()) this.publish(this.state.status, genericMessage);
         });
-        void this.runtime.lastResponse().then(data => {
-          if (this.current() && sequence === this.responseSequence && data !== null) void this.response(data);
-        }).catch(() => {});
+        coldStart = {
+          sequence,
+          response: this.runtime.lastResponse().catch(() => null),
+        };
       }
       if (!this.enabled || !this.runtime || !this.runtime.isDevice || !this.runtime.projectId) {
         this.publish("unavailable", "Device notifications require an enabled server, a physical device and a configured app build.");
         return;
       }
-      const settings = await this.authenticated(() => this.options.api.getNotificationSettings());
       const permitted = await this.runtime.permission();
       if (!this.current()) return;
-      const active = this.optedIn && permitted && this.hasPushPolicy(settings);
+      const active = this.optedIn && permitted && await this.hasPushPolicy();
+      this.pushAuthorized = active;
       this.publish(active ? "enabled" : "off", active ? "Device notifications enabled. Delivery is not guaranteed." : this.optedIn ? permitted ? "Device registered, but push preferences are off. Enable to activate an accessible notification channel." : "Notification permission is blocked; this device remains registered. Disable to revoke it, or check system settings." : "Device notifications are off. Enable to request permission.");
+      if (active && coldStart) {
+        const pending = coldStart;
+        void pending.response.then(data => {
+          if (this.current() && this.pushAuthorized && pending.sequence === this.responseSequence && data !== null) void this.response(data);
+        });
+      }
     } catch {
       this.publish("error", "Could not check device notifications. Try again.");
     } finally {
@@ -119,8 +142,8 @@ export class NativePushController {
       this.publish(this.state.status, this.state.message);
     }
   }
-  enable() { return this.register(true); }
-  private async register(explicit: boolean) {
+  enable(moduleKey?: string) { return this.register(true, moduleKey); }
+  private async register(explicit: boolean, requestedModuleKey?: string) {
     if (!this.current() || this.locked || !this.started) return;
     const runtime = this.runtime;
     if (!this.enabled || !runtime?.isDevice || !runtime.projectId) {
@@ -149,16 +172,32 @@ export class NativePushController {
       if (!rows.some(row => row.id === receipt.id && row.platform === runtime.platform) || rows.some(row => row.id !== receipt.id)) throw new Error("Registration not verified");
       if (explicit) {
         const modules = this.options.modules();
-        const settings = await this.authenticated(() => this.options.api.getNotificationSettings());
-        for (const module of modules) {
-          if (settings[module.key] && !settings[module.key].push_enabled) {
-            await this.authenticated(() => this.options.api.updateNotificationSettings(module.key, { push_enabled: true }));
+        const selected = requestedModuleKey
+          ? modules.find(module => module.key === requestedModuleKey && ["chores", "calendar"].includes(module.key))
+          : modules.find(module => ["chores", "calendar"].includes(module.key));
+        if (!selected) throw new Error("No accessible push channel");
+        if (selected.key === "chores") {
+          const settings = await this.authenticated(() => this.options.api.getNotificationSettings());
+          if (!settings.chores) throw new Error("No accessible push channel");
+          if (!settings.chores.push_enabled)
+            await this.authenticated(() => this.options.api.updateNotificationSettings("chores", { push_enabled: true }));
+        } else {
+          const response = await this.authenticated(() => this.options.api.calendarReminderPreferences());
+          const native = response.preferences.channel_states.find(channel => channel.channel === "native_push");
+          if (native?.state !== "enabled") {
+            this.calendarConsentOperation ??= `native-calendar-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+            await this.authenticated(() => this.options.api.calendarReminderPreferencesUpdate({
+              operation_id: this.calendarConsentOperation!,
+              expected_version: response.preferences.version,
+              changes: { native_push_state: "enabled" },
+            }));
           }
         }
       }
-      const verified = await this.authenticated(() => this.options.api.getNotificationSettings());
-      if (!this.hasPushPolicy(verified)) throw new Error("Preferences not verified");
+      if (!await this.hasPushPolicy()) throw new Error("Preferences not verified");
+      this.calendarConsentOperation = null;
       this.optedIn = true;
+      this.pushAuthorized = true;
       this.publish("enabled", "Device notifications enabled. Delivery is not guaranteed.");
     } catch {
       this.publish("error", "Could not verify device notifications. Try again.");
@@ -173,6 +212,7 @@ export class NativePushController {
   async disable() {
     if (!this.current() || this.locked || !this.started) return;
     this.locked = true;
+    this.pushAuthorized = false;
     this.publish(this.state.status, "Disabling device notifications...");
     try {
       const rows = await this.inventory();
@@ -189,21 +229,26 @@ export class NativePushController {
   }
   private async response(data: unknown) {
     const sequence = ++this.responseSequence;
-    if (!this.current() || !data || typeof data !== "object") return;
+    if (!this.current() || !this.pushAuthorized || !data || typeof data !== "object") return;
     const payload = data as Record<string, unknown>;
     if (Object.keys(payload).some(key => key !== "notification_id") || !Number.isSafeInteger(payload.notification_id) || Number(payload.notification_id) < 1) return;
     try {
-      const inbox = await this.authenticated(() => this.options.api.listNotifications({ unread: 0, limit: 200 }));
+      const notificationId = Number(payload.notification_id);
+      const item = await this.authenticated(() => this.options.api.getNotification(notificationId));
       if (!this.current() || sequence !== this.responseSequence) return;
-      const item = inbox.items.find(row => row.id === payload.notification_id);
+      if (item.id !== notificationId) return;
       const parent = ["PARENT", "PARENT_ADMIN"].includes(this.options.session.user.role);
-      const tab = item ? relatedTab(item, this.options.modules(), parent) : null;
-      if (tab) this.options.onNavigate(tab);
+      const destination = relatedTab(item, this.options.modules(), parent);
+      if (destination) {
+        if (destination.context) this.options.onNavigate(destination.tab, destination.context);
+        else this.options.onNavigate(destination.tab);
+      }
     } catch { /* Fail closed; no provider URL or foreign notification navigation. */ }
   }
   dispose(signedOut = false) {
     if (!this.alive) return;
     this.alive = false;
+    this.pushAuthorized = false;
     this.responseSequence++;
     this.removeListeners?.();
     this.removeAuth?.();

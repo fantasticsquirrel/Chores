@@ -4,6 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiClient as WebClient } from "../../../../frontend/src/api/client";
 import { ApiClient as NativeClient } from "../../../../mobile/src/api/client";
 import { FamilyTreeApiEndpoints } from "./family-tree";
+import { FamilyCalendarApiEndpoints } from "./calendar";
+import { FamilyCalendarChildRemindersApiEndpoints } from "./calendar-child-reminders";
+import { FamilyCalendarDisplayApiEndpoints } from "./calendar-display";
+import { FamilyCalendarExportConsentApiEndpoints } from "./calendar-export-consent";
+import { FamilyCalendarSourceOptionsApiEndpoints } from "./calendar-source-options";
+import { FamilyCalendarTemplateApiEndpoints } from "./calendar-templates";
 import { FamilyTreeCoreApiEndpoints } from "./family-tree-core";
 import { FamilyTreeTransferApiEndpoints } from "./family-tree-transfer";
 import { FamilyRecipeApiEndpoints } from "./recipes";
@@ -179,7 +185,27 @@ describe("real Family Tree backend contract", () => {
       FamilyTreeTransferApiEndpoints.prototype,
       FamilyTreeCoreApiEndpoints.prototype,
     ];
-    expect(Object.getPrototypeOf(prototypes[0])).toBe(prototypes[1]);
+    expect(Object.getPrototypeOf(prototypes[0])).toBe(
+      FamilyCalendarApiEndpoints.prototype,
+    );
+    expect(Object.getPrototypeOf(FamilyCalendarApiEndpoints.prototype)).toBe(
+      FamilyCalendarChildRemindersApiEndpoints.prototype,
+    );
+    expect(
+      Object.getPrototypeOf(FamilyCalendarChildRemindersApiEndpoints.prototype),
+    ).toBe(FamilyCalendarExportConsentApiEndpoints.prototype);
+    expect(
+      Object.getPrototypeOf(FamilyCalendarExportConsentApiEndpoints.prototype),
+    ).toBe(FamilyCalendarSourceOptionsApiEndpoints.prototype);
+    expect(
+      Object.getPrototypeOf(FamilyCalendarSourceOptionsApiEndpoints.prototype),
+    ).toBe(FamilyCalendarTemplateApiEndpoints.prototype);
+    expect(
+      Object.getPrototypeOf(FamilyCalendarTemplateApiEndpoints.prototype),
+    ).toBe(FamilyCalendarDisplayApiEndpoints.prototype);
+    expect(
+      Object.getPrototypeOf(FamilyCalendarDisplayApiEndpoints.prototype),
+    ).toBe(prototypes[1]);
     expect(Object.getPrototypeOf(prototypes[1])).toBe(prototypes[2]);
     expect(Object.getPrototypeOf(prototypes[2])).toBe(
       FamilyRecipeApiEndpoints.prototype,
@@ -279,6 +305,7 @@ for (const [platform, Client] of [
         fetchImpl: fetchMock,
       });
       expect(api).toBeInstanceOf(FamilyTreeApiEndpoints);
+      expect(api).toBeInstanceOf(FamilyCalendarApiEndpoints);
       expect(api).toBeInstanceOf(FamilyTreeTransferApiEndpoints);
       expect(api).toBeInstanceOf(FamilyTreeCoreApiEndpoints);
       expect(api).toBeInstanceOf(FamilyRecipeApiEndpoints);

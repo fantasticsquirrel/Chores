@@ -1,10 +1,16 @@
 import type { FormEvent, ReactElement } from "react";
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 
 import { apiClient, type AuthSessionResponse } from "../api";
 import { useAuth } from "../auth/useAuth";
 import { formatApiError } from "../lib/errors";
+import { notificationLandingStateId } from "../features/notifications/calendarInbox";
 import { Button, Card, FormField, InlineNotice, TextInput } from "../ui";
 
 type LoginMode = "parent" | "child";
@@ -15,6 +21,8 @@ function getPostLoginPath(session: AuthSessionResponse): string {
 
 export function LoginPage(): ReactElement {
   const navigate = useNavigate();
+  const location = useLocation();
+  const notificationId = notificationLandingStateId(location.state);
   const [searchParams] = useSearchParams();
   const [passwordChanged] = useState(() => {
     const changed = searchParams.get("passwordChanged") === "1" || window.sessionStorage.getItem("family-manager.password-changed") === "1";
@@ -113,7 +121,14 @@ export function LoginPage(): ReactElement {
         setChildPassword("");
       }
       setAuthenticatedSession(session);
-      navigate(getPostLoginPath(session), { replace: true });
+      if (notificationId !== null) {
+        navigate("/notifications", {
+          replace: true,
+          state: { notificationId },
+        });
+      } else {
+        navigate(getPostLoginPath(session), { replace: true });
+      }
     } catch (error: unknown) {
       setSubmitError(formatApiError(error));
     } finally {

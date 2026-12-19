@@ -180,14 +180,18 @@ describe("Discovery Lab", () => {
     ).not.toBeInTheDocument();
     expect(apiClient.listDiscoveryPackages).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Package authoring" }));
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
     expect(await screen.findByLabelText("Upload package ZIP")).toBeVisible();
+    expect(apiClient.listDiscoveryPackages).toHaveBeenCalledTimes(1);
   });
   it("keeps the Orbit lesson in the activity without repeated registry prose", async () => {
     show("/discovery-lab/orbital-mechanics");
     expect(
       await screen.findByRole("heading", { name: orbit.title }),
     ).toBeVisible();
-    expect(screen.getByTestId("simulation")).toHaveTextContent(
+    expect(await screen.findByTestId("simulation")).toHaveTextContent(
       "orbital-mechanics",
     );
     expect(screen.queryByText(orbit.explanation)).toBeNull();
@@ -218,7 +222,7 @@ describe("Discovery Lab", () => {
       await screen.findByRole("heading", { name: leaf.title }),
     ).toBeVisible();
     expect(screen.getByText("Can extra light replace water?")).toBeVisible();
-    expect(screen.getByTestId("simulation")).toHaveTextContent(
+    expect(await screen.findByTestId("simulation")).toHaveTextContent(
       "photosynthesis",
     );
     expect(screen.queryByText("Repeated registry explanation.")).toBeNull();
@@ -232,7 +236,7 @@ describe("Discovery Lab", () => {
     expect(
       await screen.findByRole("heading", { name: optics.title }),
     ).toBeVisible();
-    expect(screen.getByTestId("simulation")).toHaveTextContent(
+    expect(await screen.findByTestId("simulation")).toHaveTextContent(
       "reflection-refraction",
     );
     expect(screen.queryByText(optics.explanation)).toBeNull();
@@ -261,7 +265,9 @@ describe("Discovery Lab", () => {
     expect(
       await screen.findByRole("heading", { name: gravity.title }),
     ).toBeVisible();
-    expect(screen.getByTestId("simulation")).toHaveTextContent("gravity");
+    expect(await screen.findByTestId("simulation")).toHaveTextContent(
+      "gravity",
+    );
     expect(screen.queryByText(gravity.explanation)).toBeNull();
     expect(screen.queryByText(gravity.experiments[0].title)).toBeNull();
     expect(screen.queryByText(gravity.misconception)).toBeNull();

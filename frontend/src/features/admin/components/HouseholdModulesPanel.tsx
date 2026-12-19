@@ -58,8 +58,13 @@ export function HouseholdModulesPanel({
       {!loading && error === null ? (
         <ul className="admin-module-list" aria-label="Household module toggles">
           {modules.map((module) => {
-            const locked = !module.can_disable;
+            const pilotActivationLocked =
+              module.key === "calendar" && !module.enabled;
+            const locked = !module.can_disable || pilotActivationLocked;
             const pending = pendingKey !== null;
+            const pilotExplanationId = pilotActivationLocked
+              ? "calendar-pilot-activation-explanation"
+              : undefined;
             return (
               <li key={module.key} className="admin-module">
                 <h3>{module.name}</h3>
@@ -68,6 +73,7 @@ export function HouseholdModulesPanel({
                   role="switch"
                   aria-label={`${module.name} household module`}
                   aria-checked={module.enabled}
+                  aria-describedby={pilotExplanationId}
                   disabled={locked || pending}
                   className="admin-module-switch"
                   onClick={() => void onToggle(module)}
@@ -81,7 +87,12 @@ export function HouseholdModulesPanel({
                 </button>
                 <div className="admin-module-description">
                   <p>{module.description}</p>
-                  {locked ? (
+                  {pilotActivationLocked ? (
+                    <p id={pilotExplanationId}>
+                      Only the platform owner can enable Calendar during the
+                      pilot.
+                    </p>
+                  ) : locked ? (
                     <p>
                       Required for household administration; it cannot be
                       disabled.

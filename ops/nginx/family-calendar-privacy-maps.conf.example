@@ -1,0 +1,90 @@
+# Family Calendar privacy logging -- STAGED HTTP-CONTEXT EXAMPLE ONLY.
+#
+# This file changes no routes, authentication, headers, or error logging. Every
+# source value used for classification is discarded; only fixed values selected
+# below are eligible for the privacy log format.
+
+# $uri is normalized by Nginx, so it safely recognizes percent-encoded path
+# characters. The slash/end boundary deliberately excludes calendar-notes.
+map $uri $family_calendar_normalized_route {
+    default "";
+    ~^/chore-api/calendar(?:/|$)       calendar_api;
+    ~^/api/calendar(?:/|$)             calendar_api_alias;
+    ~^/chore/calendar(?:/|$)           calendar_spa;
+    ~^/chore/child/calendar(?:/|$)     calendar_spa_alias;
+}
+
+# $request_uri survives rewrites and SPA internal redirects. Match only the
+# known prefixes and a literal or percent-encoded "calendar" segment. Query
+# values are used only as a boundary and are never copied into a log field.
+map $request_uri $family_calendar_original_route {
+    default "";
+    ~^/chore-api/(?:c|%63)(?:a|%61)(?:l|%6[cC])(?:e|%65)(?:n|%6[eE])(?:d|%64)(?:a|%61)(?:r|%72)(?:/|%2[fF]|\?|$)    calendar_api;
+    ~^/api/(?:c|%63)(?:a|%61)(?:l|%6[cC])(?:e|%65)(?:n|%6[eE])(?:d|%64)(?:a|%61)(?:r|%72)(?:/|%2[fF]|\?|$)          calendar_api_alias;
+    ~^/chore/(?:c|%63)(?:a|%61)(?:l|%6[cC])(?:e|%65)(?:n|%6[eE])(?:d|%64)(?:a|%61)(?:r|%72)(?:/|%2[fF]|\?|$)        calendar_spa;
+    ~^/chore/child/(?:c|%63)(?:a|%61)(?:l|%6[cC])(?:e|%65)(?:n|%6[eE])(?:d|%64)(?:a|%61)(?:r|%72)(?:/|%2[fF]|\?|$)  calendar_spa_alias;
+}
+
+# Prefer the normalized route while it is still present. Fall back to the raw
+# original only after a rewrite/internal redirect has replaced $uri.
+map "$family_calendar_normalized_route:$family_calendar_original_route" $family_calendar_request_route {
+    default "";
+    ~^calendar_api:            calendar_api;
+    ~^calendar_api_alias:      calendar_api_alias;
+    ~^calendar_spa:            calendar_spa;
+    ~^calendar_spa_alias:      calendar_spa_alias;
+    ~^:calendar_api$           calendar_api;
+    ~^:calendar_api_alias$     calendar_api_alias;
+    ~^:calendar_spa$           calendar_spa;
+    ~^:calendar_spa_alias$     calendar_spa_alias;
+}
+
+# A browser referrer is classified but never emitted. These expressions accept
+# only an absolute HTTP(S) referrer with a bounded known Calendar path.
+map $http_referer $family_calendar_has_calendar_referrer {
+    default 0;
+    ~^https?://[^/?]+/chore-api/(?:c|%63)(?:a|%61)(?:l|%6[cC])(?:e|%65)(?:n|%6[eE])(?:d|%64)(?:a|%61)(?:r|%72)(?:/|%2[fF]|\?|$)    1;
+    ~^https?://[^/?]+/api/(?:c|%63)(?:a|%61)(?:l|%6[cC])(?:e|%65)(?:n|%6[eE])(?:d|%64)(?:a|%61)(?:r|%72)(?:/|%2[fF]|\?|$)          1;
+    ~^https?://[^/?]+/chore/(?:c|%63)(?:a|%61)(?:l|%6[cC])(?:e|%65)(?:n|%6[eE])(?:d|%64)(?:a|%61)(?:r|%72)(?:/|%2[fF]|\?|$)        1;
+    ~^https?://[^/?]+/chore/child/(?:c|%63)(?:a|%61)(?:l|%6[cC])(?:e|%65)(?:n|%6[eE])(?:d|%64)(?:a|%61)(?:r|%72)(?:/|%2[fF]|\?|$)  1;
+}
+
+# A Calendar request wins over a Calendar referrer. The output is always one
+# of five constant tags or empty; no input text can flow into the result.
+map "$family_calendar_request_route:$family_calendar_has_calendar_referrer" $family_calendar_route_tag {
+    default "";
+    ~^calendar_api:            calendar_api;
+    ~^calendar_api_alias:      calendar_api_alias;
+    ~^calendar_spa:            calendar_spa;
+    ~^calendar_spa_alias:      calendar_spa_alias;
+    ~^:1$                      calendar_referrer;
+}
+
+# These conditions are exact complements. In a server that includes the
+# companion access fragment, every non-suppressed request is written once.
+map $family_calendar_route_tag $family_calendar_write_privacy_log {
+    default 1;
+    ""      0;
+}
+
+map $family_calendar_route_tag $family_calendar_write_ordinary_log {
+    default 0;
+    ""      1;
+}
+
+# Bound the method field as well: standard method names remain useful for
+# aggregates, while an attacker-chosen extension token is reduced to OTHER.
+map $request_method $family_calendar_safe_method {
+    default OTHER;
+    GET     GET;
+    HEAD    HEAD;
+    POST    POST;
+    PUT     PUT;
+    PATCH   PATCH;
+    DELETE  DELETE;
+    OPTIONS OPTIONS;
+}
+
+log_format family_calendar_privacy escape=json
+    '{"timestamp":"$time_iso8601","route":"$family_calendar_route_tag",'
+    '"method":"$family_calendar_safe_method","status":$status,"bytes":$body_bytes_sent}';

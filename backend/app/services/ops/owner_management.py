@@ -13,14 +13,14 @@ from app.models.billing import HouseholdEntitlement, PaymentSettings
 from app.models.enums import UserRole
 from app.models.identity import Household, User
 from app.models.modules import HouseholdModuleAccess, Module
-from app.modules import AVAILABLE_MODULES, MODULE_ADMIN, AppModule
-from app.services.modules import ModuleService
+from app.modules import AVAILABLE_MODULES, MODULE_ADMIN, MODULE_CALENDAR, AppModule
+from app.services.modules import ModuleService, household_module_default_enabled
 from app.services.ops.billing_reconciliation import get_household_or_404
 from app.services.ops.platform_users import redact_email
 
 
 def source_default(module_key: str) -> bool:
-    # Match ModuleService.ensure_catalog/list_household_access opt-in semantics.
+    # Global catalog rollout is separate from explicit household activation.
     return module_key != "family-tree"
 
 
@@ -149,8 +149,14 @@ def list_household_modules(db: Session, household_id: int) -> list[dict]:
     stored = dict(db.execute(select(HouseholdModuleAccess.module_key, HouseholdModuleAccess.enabled).where(
         HouseholdModuleAccess.household_id == household_id,
     )).all())
-    return [household_module(module, stored.get(module.key, module.key not in {"family-tree", "discovery-lab"}), flags[module.key])
-            for module in AVAILABLE_MODULES]
+    return [
+        household_module(
+            module,
+            stored.get(module.key, household_module_default_enabled(module.key)),
+            flags[module.key],
+        )
+        for module in AVAILABLE_MODULES
+    ]
 
 
 def lock_module_change(db: Session, module_key: str, household_id: int | None) -> None:
@@ -180,7 +186,11 @@ def change_module(db: Session, *, module_key: str, household_id: int | None,
         previous = flags[module_key]
     else:
         stored = db.get(HouseholdModuleAccess, (household_id, module_key))
-        previous = stored.enabled if stored is not None else module_key not in {"family-tree", "discovery-lab"}
+        previous = (
+            stored.enabled
+            if stored is not None
+            else household_module_default_enabled(module_key)
+        )
     if previous != expected_enabled:
         raise HTTPException(409, "Module state changed. Reload before trying again.")
     if not enabled and module_key == MODULE_ADMIN:
@@ -192,10 +202,24 @@ def change_module(db: Session, *, module_key: str, household_id: int | None,
     # Reuse canonical catalog/default/household rules; never touch user grants.
     service = ModuleService()
     if household_id is None:
+        if module_key == MODULE_CALENDAR and enabled and not previous:
+            from app.services.calendar.shutdown import shutdown_calendar
+
+            shutdown_calendar(db, household_id=None, displays_only=True)
         service.ensure_catalog(db)
         db.get(Module, module_key).enabled = enabled
         db.flush()
+        if module_key == MODULE_CALENDAR and previous and not enabled:
+            from app.services.calendar.shutdown import shutdown_calendar
+
+            shutdown_calendar(db, household_id=None)
         return global_module(module, enabled)
+    if module_key == MODULE_CALENDAR and enabled and not previous:
+        from app.services.calendar.shutdown import shutdown_calendar
+
+        shutdown_calendar(
+            db, household_id=household_id, displays_only=True
+        )
     try:
         service.set_household_access(db, household_id=household_id, module_key=module_key, enabled=enabled)
     except ValueError as exc:

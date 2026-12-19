@@ -96,6 +96,14 @@ def test_admin_manager_can_list_household_module_toggles(tmp_path: Path, monkeyp
             "can_disable": False,
         },
         {
+            "key": "calendar",
+            "name": "Calendar",
+            "description": "Shared family schedules, personal plans, requests, reminders, and displays.",
+            "can_manage": False,
+            "enabled": False,
+            "can_disable": False,
+        },
+        {
             "key": "family-tree",
             "name": "Family Tree",
             "description": "Household family history, relationships, stories and photographs.",
@@ -128,6 +136,52 @@ def test_parent_cannot_list_or_set_household_module_toggles(tmp_path: Path, monk
 
     assert listed.status_code == 403
     assert updated.status_code == 403
+
+
+def test_authenticated_admin_cannot_enable_calendar_during_pilot(
+    tmp_path: Path, monkeypatch
+) -> None:
+    admin, _, password = _configure(tmp_path, monkeypatch)
+    factory = get_session_factory(get_settings().database_url)
+    with factory() as session:
+        ModuleService().set_household_access(
+            session,
+            household_id=admin.household_id,
+            module_key="calendar",
+            enabled=True,
+        )
+        session.commit()
+
+    with TestClient(app) as client:
+        headers = _login(client, admin, password)
+        disabled = client.put(
+            "/chore-api/modules/household/calendar",
+            headers=headers,
+            json={"enabled": False},
+        )
+        blocked = client.put(
+            "/chore-api/modules/household/calendar",
+            headers=headers,
+            json={"enabled": True},
+        )
+
+    assert disabled.status_code == 200
+    assert disabled.json()["enabled"] is False
+    assert disabled.json()["can_manage"] is False
+    assert disabled.json()["can_disable"] is False
+    assert blocked.status_code == 403
+    assert blocked.json()["detail"] == (
+        "Calendar activation is restricted to the controlled pilot."
+    )
+    with factory() as session:
+        calendar = next(
+            enabled
+            for module, enabled in ModuleService().list_household_access(
+                session, admin.household_id
+            )
+            if module.key == "calendar"
+        )
+        assert calendar is False
 
 
 def test_view_only_parent_admin_cannot_list_or_set_household_module_toggles(tmp_path: Path, monkeypatch) -> None:

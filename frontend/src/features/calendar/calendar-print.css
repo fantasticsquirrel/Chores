@@ -1,0 +1,93 @@
+.calendar-dialog--print-preview {
+  width: min(52rem, calc(100vw - 2rem));
+}
+
+.calendar-print-copy {
+  color: #201631;
+  background: #fff;
+  border: 1px solid rgba(89, 79, 103, 0.22);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+}
+
+.calendar-print-copy h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.55rem;
+}
+
+.calendar-print-copy__meta {
+  margin: 0.2rem 0;
+  color: #594f67;
+}
+
+.calendar-print-copy__day {
+  margin-top: 1.4rem;
+}
+
+.calendar-print-copy__day h2 {
+  margin: 0 0 0.35rem;
+  border-bottom: 2px solid #d9c8ef;
+  padding-bottom: 0.35rem;
+  font-size: 1.05rem;
+}
+
+.calendar-print-copy article {
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 1fr) 3fr;
+  gap: 0.75rem;
+  break-inside: avoid;
+  padding: 0.45rem 0;
+}
+
+.calendar-print-copy time {
+  font-weight: 600;
+}
+
+.calendar-print-trigger__error {
+  max-width: 18rem;
+  color: #922b43;
+  font-size: 0.82rem;
+}
+
+@media print {
+  @page calendar-preview {
+    margin: 15mm;
+  }
+
+  body:has(> .calendar-print-preview-host) > * {
+    display: none !important;
+  }
+
+  body:has(> .calendar-print-preview-host) > .calendar-print-preview-host,
+  .calendar-print-preview-host .calendar-overlay,
+  .calendar-print-preview-host .calendar-dialog--print-preview {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .calendar-dialog--print-preview > .calendar-dialog__head,
+  .calendar-print-preview__actions,
+  .calendar-dialog--print-preview > .calendar-callout {
+    display: none !important;
+  }
+
+  .calendar-print-copy {
+    page: calendar-preview;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+  }
+
+  .calendar-print-copy__day.is-continued {
+    break-before: page;
+  }
+}

@@ -14,10 +14,19 @@ export function useModules() {
 
   const loadModules = useCallback(async (): Promise<FamilyModule[]> => {
     const request = ++generation.current;
-    const response = await apiClient.getMyModules();
-    if (request !== generation.current) return [];
-    setModulesState(response.modules);
-    return response.modules;
+    try {
+      const response = await apiClient.getMyModules();
+      if (request !== generation.current) return [];
+      setModulesState(response.modules);
+      return response.modules;
+    } catch (error: unknown) {
+      if (request === generation.current) {
+        setModulesState((current) =>
+          current.filter((module) => module.key !== "calendar"),
+        );
+      }
+      throw error;
+    }
   }, []);
 
   return { loadModules, modules, setModules };

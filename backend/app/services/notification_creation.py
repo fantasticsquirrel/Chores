@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Notification
-from app.services.notification_preferences import MODULE_CHORES, get_user_notification_settings
+from app.services.notification_preferences import MODULE_CHORES, get_user_notification_settings, notification_channel_enabled
 from app.services.notification_push import enqueue_push_delivery_attempts
 
 
@@ -31,10 +31,14 @@ def create_notification(
     dedup_key: str | None = None,
     child_id: int | None = None,
     expires_at: datetime | None = None,
+    channels: set[str] | None = None,
 ) -> Notification | None:
     settings = get_user_notification_settings(session, user_id).get(module_key, {})
-    in_app_visible = settings.get("in_app_enabled") is not False
-    push_requested = settings.get("push_enabled") is True
+    requested = channels or {"in_app", "browser_push", "native_push"}
+    in_app_visible = "in_app" in requested and notification_channel_enabled(settings, "in_app")
+    push_requested = (
+        "browser_push" in requested and notification_channel_enabled(settings, "browser_push")
+    ) or ("native_push" in requested and notification_channel_enabled(settings, "native_push"))
     if not in_app_visible and not push_requested:
         return None
     if category == "approval" and settings.get("approval_notifications_enabled") is False:
@@ -61,7 +65,7 @@ def create_notification(
     )
     session.add(notification)
     session.flush()
-    _enqueue_push_if_enabled(session, notification, settings)
+    _enqueue_push_if_enabled(session, notification, settings, requested)
     return notification
 
 
@@ -69,15 +73,15 @@ def _enqueue_push_if_enabled(
     session: Session,
     notification: Notification,
     settings: dict[str, Any],
+    requested: set[str],
 ) -> None:
     from app.config import get_settings
 
-    if settings.get("push_enabled") is not True:
-        return
     from app.services.native_push_delivery import enqueue_native_push_delivery_attempts
 
-    enqueue_native_push_delivery_attempts(session, notification)
-    if get_settings().push_vapid_private_key:
+    if "native_push" in requested and notification_channel_enabled(settings, "native_push"):
+        enqueue_native_push_delivery_attempts(session, notification)
+    if "browser_push" in requested and notification_channel_enabled(settings, "browser_push") and get_settings().push_vapid_private_key:
         enqueue_push_delivery_attempts(session, notification)
 
 

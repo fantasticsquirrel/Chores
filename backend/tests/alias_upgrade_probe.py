@@ -124,6 +124,12 @@ def verify(directory, start):
     from app.db import get_session_factory
     from app.main import create_app
     from app.models.family_tree import FamilyTreeOtherName as Name
+    from calendar_schema_assertions import (
+        APPROVED_HEAD_ADDITIVE_TABLES,
+        CALENDAR_TABLES_THROUGH_0041,
+        assert_exact_calendar_inventory,
+        assert_exact_head_catalog_additions,
+    )
     info = json.loads((directory / 'info.json').read_text())
     if start == '26':
         command.upgrade(cfg(), '20261013_0026')
@@ -152,6 +158,13 @@ def verify(directory, start):
         assert not c.execute('PRAGMA foreign_key_check').fetchall()
     after = snapshot()
     assert before.keys() == after.keys()
+    if start == '25':
+        assert len(before) == 71
+        assert {name for name in before if name.startswith('calendar_')} == set()
+    else:
+        assert len(before) == 114
+        assert_exact_calendar_inventory(before)
+        assert len(set(before) - CALENDAR_TABLES_THROUGH_0041) == 82
     repaired = 0
     for table, old in before.items():
         new = after[table]
@@ -176,27 +189,19 @@ def verify(directory, start):
     command.upgrade(cfg(), 'head')
     newest = snapshot()
     retained = {'homeschool_courses', 'homeschool_lessons', 'homeschool_course_assignments', 'homeschool_lesson_progress'}
-    assert set(newest) == set(after) | retained | {"discovery_exploration_access", "discovery_packages", "discovery_package_versions", "discovery_package_grants", "household_payment_settings", "plan_rates", "discovery_completions"}
+    assert set(newest) == set(after) | APPROVED_HEAD_ADDITIVE_TABLES
+    assert_exact_calendar_inventory(newest)
+    assert_exact_head_catalog_additions(after, newest)
     for table, old in after.items():
         if table in {"modules", "household_module_access"}:
-            assert newest[table]['ddl'] == old['ddl'], table
-            assert newest[table]['columns'] == old['columns'], table
-            assert all(row in newest[table]['rows'] for row in old['rows']), table
-            added = [row for row in newest[table]['rows'] if row not in old['rows']]
-            records = [dict(zip(old['columns'], row)) for row in added]
-            if table == 'household_module_access':
-                household_ids = {dict(zip(after['households']['columns'], row))['id'] for row in after['households']['rows']}
-                existing_ids = {dict(zip(old['columns'], row))['household_id'] for row in old['rows'] if dict(zip(old['columns'], row))['module_key'] == 'discovery-lab'}
-                assert {row['household_id'] for row in records} == household_ids - existing_ids
-                assert all(row['module_key'] == 'discovery-lab' and row['enabled'] == 0 for row in records)
-            else:
-                assert len(records) <= 1
-                assert all(row['key'] == 'discovery-lab' and row['enabled'] == 1 for row in records)
+            continue
         else:
             assert newest[table] == old, table
     for table in ('discovery_exploration_access', 'discovery_packages', 'discovery_package_versions', 'discovery_package_grants'):
         assert newest[table]['rows'] == []
     for table in retained:
+        assert newest[table]['rows'] == []
+    for table in CALENDAR_TABLES_THROUGH_0041:
         assert newest[table]['rows'] == []
     command.check(cfg())  # Real UNFILTERED schema check, on both upgrade paths.
     factory = get_session_factory(get_settings().database_url)

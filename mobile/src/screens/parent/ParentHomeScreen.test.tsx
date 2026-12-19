@@ -47,6 +47,12 @@ const recipes: FamilyModule = {
   name: "Recipes",
   description: "Cookbook",
 };
+const calendar: FamilyModule = {
+  key: "calendar",
+  name: "Calendar",
+  description: "Family schedule",
+  can_manage: true,
+};
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -283,6 +289,32 @@ describe("ParentHomeScreen actionable queue", () => {
     fireEvent.press(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByText("$15.50")).toBeTruthy();
     expect(screen.queryByText(/balances unavailable/)).toBeNull();
+  });
+  it("removes a stale Calendar grant from local and published authority when module refresh fails", async () => {
+    jest
+      .mocked(apiClient.getMyModules)
+      .mockResolvedValueOnce({ modules: [chores, recipes, calendar] })
+      .mockRejectedValueOnce(new Error("session unavailable"));
+    const loaded = jest.fn();
+    render(
+      <ParentHomeScreen
+        modules={[chores, recipes, calendar]}
+        onModulesLoaded={loaded}
+        onNavigate={jest.fn()}
+        session={session}
+      />,
+    );
+
+    expect(
+      await screen.findByText("Next plans and family scheduling"),
+    ).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(await screen.findByText("session unavailable")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByText("Next plans and family scheduling")).toBeNull(),
+    );
+    expect(loaded).toHaveBeenLastCalledWith([chores, recipes]);
   });
   it("keeps view-only Home free of review mutations", async () => {
     jest

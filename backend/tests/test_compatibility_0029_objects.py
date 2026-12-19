@@ -11,6 +11,10 @@ from app.db import Base
 from compatibility_0029_fixture import LEGACY_DDL, LEGACY_INDEXES
 from compatibility_0029_helpers import snapshot
 from test_legacy_compatibility_0029 import configuration, predecessor, PREVIOUS
+from calendar_schema_assertions import (
+    CALENDAR_TABLES_THROUGH_0041,
+    assert_exact_calendar_inventory,
+)
 
 
 @pytest.mark.parametrize("revision", PREVIOUS)
@@ -55,7 +59,10 @@ def test_create_all_exact_legacy_schema_against_independent_ddl(tmp_path):
     Base.metadata.create_all(engine)
     with engine.connect() as connection, sqlite3.connect(":memory:") as golden:
         assert set(inspect(connection).get_table_names()) == set(Base.metadata.tables)
-        assert len(inspect(connection).get_table_names()) == 82
+        table_names = set(inspect(connection).get_table_names())
+        assert_exact_calendar_inventory(table_names)
+        assert len(table_names - CALENDAR_TABLES_THROUGH_0041) == 82
+        assert len(table_names) == 114
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
         raw = connection.connection.driver_connection
         for name, ddl in LEGACY_DDL.items():

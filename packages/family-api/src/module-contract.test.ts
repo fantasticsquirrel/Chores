@@ -24,6 +24,7 @@ describe("backend/shared module contract", () => {
         "homeschool",
         "recipes",
         "admin",
+        "calendar",
         "family-tree",
         "discovery-lab",
       ],
@@ -31,10 +32,11 @@ describe("backend/shared module contract", () => {
         "chores",
         "homeschool",
         "recipes",
+        "calendar",
         "family-tree",
         "discovery-lab",
       ],
-      CHILD: ["chores", "discovery-lab"],
+      CHILD: ["chores", "calendar", "discovery-lab"],
     });
   });
 });

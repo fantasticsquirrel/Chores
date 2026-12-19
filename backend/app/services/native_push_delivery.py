@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.models import AuthSession, Household, NativePushSubscription, Notification, NotificationDeliveryAttempt, User
 from app.services.modules import ModuleService
 from app.services.native_push_subscriptions import bound_session_valid, db_time
-from app.services.notification_preferences import get_user_notification_settings, quiet_hours_end
+from app.services.notification_preferences import get_user_notification_settings, notification_channel_enabled, quiet_hours_end
 
 SEND_URL = "https://exp.host/--/api/v2/push/send"
 RECEIPT_URL = "https://exp.host/--/api/v2/push/getReceipts"
@@ -46,7 +46,7 @@ def enqueue_native_push_delivery_attempts(session: Session, notification: Notifi
             or not ModuleService().can_access_module(session, user, notification.module_key)):
             continue
         preferences = get_user_notification_settings(session, user.id).get(notification.module_key, {})
-        if (preferences.get("push_enabled") is not True
+        if (not notification_channel_enabled(preferences, "native_push")
             or notification.category == "approval" and preferences.get("approval_notifications_enabled") is False):
             continue
         channel = f"native:{sub.id}"
@@ -184,7 +184,18 @@ def process_pending_native_push_deliveries(
                 and _TOKEN.fullmatch(sub.token)
                 and ModuleService().can_access_module(session, user, notification.module_key))
             preferences = get_user_notification_settings(session, user.id).get(notification.module_key, {}) if user else {}
-            allowed = allowed and preferences.get("push_enabled") is True and not (notification.category == "approval" and preferences.get("approval_notifications_enabled") is False)
+            allowed = allowed and notification_channel_enabled(preferences, "native_push") and not (notification.category == "approval" and preferences.get("approval_notifications_enabled") is False)
+            if allowed and (
+                notification.module_key == "calendar"
+                or notification.category == "calendar_conflict"
+            ):
+                from app.services.calendar.alert_authorization import calendar_notification_delivery_authorized
+                allowed = calendar_notification_delivery_authorized(
+                    session,
+                    notification=notification,
+                    user=user,
+                    channel="native_push",
+                )
             auth = session.get(AuthSession, sub.session_id) if allowed else None
             # Recheck time-sensitive policy after claim/policy reads, before I/O.
             current = now if now is not None else datetime.now(UTC)

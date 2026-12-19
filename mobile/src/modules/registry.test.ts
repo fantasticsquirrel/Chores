@@ -19,6 +19,7 @@ describe("mobile family module registry", () => {
       "homeschool",
       "recipes",
       "admin",
+      "calendar",
       ...(treeSupported ? ["family-tree"] : []),
       "discovery-lab",
     ]);
@@ -37,6 +38,7 @@ describe("mobile family module registry", () => {
       navigation: true,
     });
     expect(MOBILE_MODULE_REGISTRATION.dashboardCards).toEqual([
+      "calendar",
       "chores",
       "homeschool",
       "recipes",
@@ -44,5 +46,6 @@ describe("mobile family module registry", () => {
     ]);
     expect(canAccessMobileModule([{ key: "chores" }], "chores")).toBe(true);
     expect(canAccessMobileModule([], "chores")).toBe(false);
+    expect(canAccessMobileModule([{ key: "calendar" }], "calendar")).toBe(true);
   });
 });

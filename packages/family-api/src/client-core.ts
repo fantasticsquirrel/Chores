@@ -2,6 +2,16 @@ import type { AuthSessionResponse } from "./models/auth";
 
 export type RequestOptions = { signal?: AbortSignal };
 
+/**
+ * Options consumed only by a platform's isolated paired-display transport.
+ * Implementations map these values to protected headers/storage and must not
+ * combine them with account CSRF credentials.
+ */
+export type PublicRequestOptions = RequestOptions & {
+  display_transport?: "web" | "native";
+  device_credential?: string;
+};
+
 export type RequestQueryScalar = string | number | boolean;
 export type RequestQueryValue =
   | RequestQueryScalar
@@ -90,6 +100,46 @@ export abstract class FamilyApiClientCore {
     return Promise.reject(new Error("Binary transport is not supported."));
   }
 
+  // Calendar exports are authenticated POST downloads. Keep this separate from
+  // JSON parsing so a platform cannot silently corrupt an iCalendar payload.
+  protected postBinary<TBody>(
+    _path: string,
+    _body: TBody,
+    _options?: RequestOptions,
+  ): Promise<BinaryDownload> {
+    return Promise.reject(new Error("POST binary transport is not supported."));
+  }
+
+  // Paired displays are not account sessions. Platform clients must provide a
+  // transport that excludes account cookies and account CSRF credentials.
+  protected postPublic<TResponse, TBody>(
+    _path: string,
+    _body: TBody,
+    _options?: PublicRequestOptions,
+  ): Promise<TResponse> {
+    return Promise.reject(new Error("Public JSON transport is not supported."));
+  }
+
+  protected postPublicNoContent<TBody>(
+    _path: string,
+    _body: TBody,
+    _options?: PublicRequestOptions,
+  ): Promise<void> {
+    return Promise.reject(
+      new Error("Public no-content transport is not supported."),
+    );
+  }
+
+  protected postPublicBinary<TBody>(
+    _path: string,
+    _body: TBody,
+    _options?: PublicRequestOptions,
+  ): Promise<BinaryDownload> {
+    return Promise.reject(
+      new Error("Public binary transport is not supported."),
+    );
+  }
+
   protected afterAuthSession(_session: AuthSessionResponse): void {}
   protected afterLogout(): void {}
 }
@@ -170,14 +220,13 @@ export function requiresCsrfToken(method?: string): boolean {
 }
 
 export function extractDomainError(data: unknown): DomainErrorDetail | null {
-  if (
-    !isApiErrorResponse(data) ||
-    typeof data.detail !== "object" ||
-    data.detail === null
-  ) {
+  if (typeof data !== "object" || data === null) {
     return null;
   }
-  const detail = data.detail as Record<string, unknown>;
+  const envelope = data as Record<string, unknown>;
+  const candidate = "error" in envelope ? envelope.error : envelope.detail;
+  if (typeof candidate !== "object" || candidate === null) return null;
+  const detail = candidate as Record<string, unknown>;
   if (
     typeof detail.code !== "string" ||
     detail.code.trim().length === 0 ||

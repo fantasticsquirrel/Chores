@@ -50,3 +50,32 @@
 .module-read-only .homeschool-calendar-child select,
 .module-read-only .homeschool-calendar-navigation button,
 .module-read-only .homeschool-calendar .calendar-day { display: inline-block !important; }
+
+.homeschool-calendar-cell {
+  position: relative;
+  min-width: 0;
+}
+.homeschool-calendar-cell .calendar-day {
+  width: 100%;
+  min-height: 100%;
+}
+.homeschool-calendar-cell.has-plans .calendar-day {
+  padding-bottom: 2.1rem;
+}
+.homeschool-planned-link {
+  position: absolute;
+  z-index: 1;
+  left: .35rem;
+  right: .35rem;
+  bottom: .3rem;
+  display: block;
+  overflow: hidden;
+  padding: .15rem .3rem;
+  border-radius: .3rem;
+  background: #e8eff0;
+  color: #244b3e;
+  font-size: .62rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

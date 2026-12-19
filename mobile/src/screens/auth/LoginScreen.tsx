@@ -34,11 +34,13 @@ export function LoginScreen({
   bootstrapError,
   onChildLogin,
   onParentLogin,
+  onOpenCalendarDisplay,
 }: {
   apiBaseUrl: string;
   bootstrapError: string | null;
   onChildLogin: (input: ChildLoginInput) => Promise<void>;
   onParentLogin: (input: ParentLoginInput) => Promise<void>;
+  onOpenCalendarDisplay?: () => void;
 }) {
   const [mode, setMode] = useState<LoginMode>("parent");
   const [email, setEmail] = useState("");
@@ -106,6 +108,13 @@ export function LoginScreen({
             use a parent email or legacy username, their child name, and their
             child password.
           </Text>
+          {onOpenCalendarDisplay ? (
+            <ActionButton
+              label="Open paired calendar display"
+              onPress={onOpenCalendarDisplay}
+              variant="secondary"
+            />
+          ) : null}
           <View style={authStyles.loginModeSwitch}>
             <Pressable
               accessibilityRole="button"
