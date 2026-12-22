@@ -1,6 +1,7 @@
 import { Dimensions, StyleSheet } from "react-native";
 
 import { colors } from "../../styles/colors";
+import { refreshCalendarViewStyles } from "./components/CalendarViews.styles";
 
 function createCalendarStyles() {
   const compact = Dimensions.get("window").width < 700;
@@ -21,7 +22,7 @@ function createCalendarStyles() {
       gap: 8,
     },
     eyebrow: {
-      color: colors.accent,
+      color: colors.textSubtle,
       fontSize: 11,
       fontWeight: "900",
       letterSpacing: 1.7,
@@ -53,8 +54,8 @@ function createCalendarStyles() {
       paddingVertical: 8,
     },
     chipSelected: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primaryBorder,
     },
     chipText: {
       color: colors.textSubtle,
@@ -62,7 +63,7 @@ function createCalendarStyles() {
       fontWeight: "800",
     },
     chipTextSelected: {
-      color: colors.surface,
+      color: colors.text,
     },
     memberDot: {
       borderRadius: 5,
@@ -188,8 +189,8 @@ function createCalendarStyles() {
       paddingVertical: 8,
     },
     weekDaySelected: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primaryBorder,
     },
     weekDayText: {
       color: colors.textMuted,
@@ -203,7 +204,7 @@ function createCalendarStyles() {
       marginTop: 2,
     },
     weekDaySelectedText: {
-      color: colors.surface,
+      color: colors.text,
     },
     marker: {
       backgroundColor: colors.accent,
@@ -278,14 +279,14 @@ function createCalendarStyles() {
     },
     modalHeader: {
       alignItems: "center",
-      backgroundColor: colors.primary,
+      backgroundColor: colors.primarySoft,
       flexDirection: "row",
       justifyContent: "space-between",
       paddingHorizontal: 16,
       paddingVertical: 13,
     },
     modalTitle: {
-      color: colors.surface,
+      color: colors.text,
       fontFamily: "serif",
       fontSize: 24,
     },
@@ -331,4 +332,5 @@ export let calendarStyles = createCalendarStyles();
 
 export function refreshCalendarStyles() {
   calendarStyles = createCalendarStyles();
+  refreshCalendarViewStyles();
 }

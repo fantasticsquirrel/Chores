@@ -2,6 +2,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import type { CalendarMember } from "@family-manager/family-api/models";
+import { colors } from "../../../styles/colors";
 import type { EditorStyles } from "./styles";
 
 const EditorInteractionLockContext = createContext(false);
@@ -56,6 +57,7 @@ export function EditorButton({
         style={[
           styles.buttonText,
           variant === "secondary" ? styles.buttonTextSecondary : null,
+          variant === "danger" ? styles.buttonTextDanger : null,
           disabled ? styles.buttonTextDisabled : null,
         ]}
       >
@@ -104,7 +106,7 @@ export function EditorField({
         multiline={multiline}
         onChangeText={onChange}
         placeholder={placeholder}
-        placeholderTextColor="#667085"
+        placeholderTextColor={colors.textSubtle}
         style={[
           styles.input,
           multiline ? styles.multiline : null,

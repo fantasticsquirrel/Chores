@@ -18,7 +18,11 @@ import {
   MonthDisplayLayout,
   WeekDisplayLayout,
 } from "./CalendarDisplayPeriodLayouts";
-import { displayPalette, displayStyles } from "./displayStyles";
+import {
+  displayPalette,
+  displayStyles,
+  type DisplayPalette,
+} from "./displayStyles";
 
 export type { CalendarDisplayLayoutItem } from "./calendarDisplayModel";
 
@@ -30,6 +34,7 @@ type Props = {
   now: Date;
   orientation: "auto" | "landscape" | "portrait";
   preset: "today" | "week" | "month";
+  paletteOverride?: DisplayPalette;
   reducedMotion: boolean;
   rollingWeek?: boolean;
   theme: "day" | "night" | "auto";
@@ -210,10 +215,12 @@ function TodayLayout({
 export function CalendarDisplayLayouts(props: Props) {
   const dimensions = useWindowDimensions();
   const systemDark = useColorScheme() === "dark";
-  const palette = displayPalette(
-    props.theme === "auto" ? "day" : props.theme,
-    props.theme === "auto" && systemDark,
-  );
+  const palette =
+    props.paletteOverride ??
+    displayPalette(
+      props.theme === "auto" ? "day" : props.theme,
+      props.theme === "auto" && systemDark,
+    );
   const landscape =
     props.orientation === "landscape" ||
     (props.orientation === "auto" && dimensions.width >= dimensions.height);

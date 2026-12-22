@@ -793,6 +793,7 @@ describe("Calendar page", () => {
   });
 
   it("loads a real week, filters people and exposes the attendance round trip", async () => {
+    vi.setSystemTime(new Date("2026-12-18T12:00:00Z"));
     render(
       <MemoryRouter initialEntries={["/calendar?date=2026-12-18&view=week"]}>
         <App />
@@ -802,9 +803,11 @@ describe("Calendar page", () => {
     expect(
       await screen.findByRole("heading", { name: "This week" }),
     ).toBeVisible();
-    expect(
-      await screen.findByRole("button", { name: /Library club/ }),
-    ).toBeVisible();
+    const libraryClub = await screen.findByRole("button", {
+      name: /Library club/,
+    });
+    expect(libraryClub).toBeVisible();
+    expect(libraryClub).toHaveStyle("--calendar-event-color: #d79572");
     expect(screen.getByRole("button", { name: "Show Sam" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -853,6 +856,11 @@ describe("Calendar page", () => {
   });
 
   it("searches authorized plans and keeps no-match copy distinct", async () => {
+    vi.setSystemTime(new Date("2026-12-18T12:00:00Z"));
+    vi.mocked(apiClient.calendarRange).mockResolvedValue({
+      ...rangeResponse,
+      occurrences: [{ ...occurrence, color: undefined }],
+    });
     vi.spyOn(apiClient, "calendarSearch").mockResolvedValue({
       items: [],
       next_cursor: null,
@@ -863,6 +871,9 @@ describe("Calendar page", () => {
       </MemoryRouter>,
     );
     await screen.findByRole("heading", { name: "This week" });
+    expect(
+      await screen.findByRole("button", { name: /Library club/ }),
+    ).toHaveStyle("--calendar-event-color: var(--accent-cyan)");
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search calendar" }),
       {

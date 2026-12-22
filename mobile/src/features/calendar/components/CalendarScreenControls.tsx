@@ -5,6 +5,7 @@ import type {
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import { ActionButton } from "../../../components/ActionButton";
+import { colors } from "../../../styles/colors";
 import { shellStyles } from "../../../styles/shell";
 import type { CalendarEditorMode } from "../editor/CalendarEventEditor";
 import {
@@ -127,7 +128,7 @@ export function CalendarSearchControls({
         onChangeText={setDraft}
         onSubmitEditing={() => setSearch(draft)}
         placeholder="Search authorized plans"
-        placeholderTextColor="#69766a"
+        placeholderTextColor={colors.textSubtle}
         returnKeyType="search"
         style={calendarStyles.searchInput}
         value={draft}

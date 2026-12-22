@@ -16,10 +16,11 @@ import {
 } from "react-native";
 
 import { ActionButton } from "../../../components/ActionButton";
-import { colors } from "../../../styles/colors";
 import { shellStyles } from "../../../styles/shell";
+import { useTheme } from "../../../theme/ThemeContext";
 import { CalendarDisplayLayouts } from "../display/CalendarDisplayLayouts";
 import { normalizeAuthorizedItems } from "../display/calendarDisplayModel";
+import type { DisplayPalette } from "../display/displayStyles";
 import type {
   CalendarTimeFormat,
   CalendarWeekStart,
@@ -34,10 +35,9 @@ function AwakeBoundary() {
 }
 
 const styles = StyleSheet.create({
-  root: { backgroundColor: "#f5f2e9", flex: 1 },
+  root: { flex: 1 },
   controls: {
     alignItems: "center",
-    backgroundColor: colors.primary,
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
@@ -53,7 +53,6 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   personal: {
-    color: colors.surface,
     fontSize: 12,
     fontWeight: "900",
     letterSpacing: 0.8,
@@ -66,7 +65,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 28,
   },
-  loadingText: { color: colors.textMuted, fontFamily: "serif", fontSize: 22 },
+  loadingText: { fontFamily: "serif", fontSize: 22 },
   reveal: {
     height: 24,
     left: 0,
@@ -108,6 +107,17 @@ export function CalendarFocusView({
   onPresetChange: (preset: CalendarDisplayPreset) => void;
   onSnapToToday: () => void;
 }) {
+  const { definition } = useTheme();
+  const appColors = definition.colors;
+  const focusPalette: DisplayPalette = {
+    accent: appColors.chipText,
+    background: appColors.background,
+    border: appColors.borderStrong,
+    current: appColors.primarySoft,
+    muted: appColors.textMuted,
+    surface: appColors.surface,
+    text: appColors.text,
+  };
   const [controlsVisible, setControlsVisible] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(false);
   const controlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -168,11 +178,17 @@ export function CalendarFocusView({
       <Pressable
         accessibilityLabel="Calendar focus display"
         onPress={noteInteraction}
-        style={styles.root}
+        style={[styles.root, { backgroundColor: appColors.background }]}
       >
         {controlsVisible ? (
-          <View style={styles.controls}>
-            <Text style={styles.personal}>Personal signed-in view</Text>
+          <View
+            style={[styles.controls, { backgroundColor: appColors.primarySoft }]}
+          >
+            <Text
+              style={[styles.personal, { color: appColors.text }]}
+            >
+              Personal signed-in view
+            </Text>
             <View style={styles.controlsGroup}>
               {(["today", "week", "month"] as const).map((value) => (
                 <ActionButton
@@ -204,7 +220,7 @@ export function CalendarFocusView({
         <ScrollView contentContainerStyle={styles.content}>
           {loading ? (
             <View style={styles.loading}>
-              <Text style={styles.loadingText}>
+              <Text style={[styles.loadingText, { color: appColors.textMuted }]}>
                 Loading this calendar range…
               </Text>
             </View>
@@ -216,6 +232,7 @@ export function CalendarFocusView({
               items={items}
               now={now}
               orientation="auto"
+              paletteOverride={focusPalette}
               preset={preset}
               reducedMotion={reducedMotion}
               theme="day"
