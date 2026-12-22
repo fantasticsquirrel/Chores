@@ -246,6 +246,7 @@ def test_cosmetic_edit_does_not_replay_already_queued_offset(session: Session) -
 def test_rules_digest_snooze_and_series_mute_are_personal(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    identity_created_at = datetime(2026, 12, 1, 12, tzinfo=UTC)
     outside_digest_window = datetime(2026, 12, 19, 5, 6, 51, tzinfo=UTC)
     inside_digest_window = datetime(2026, 12, 19, 7, 6, 51, tzinfo=UTC)
 
@@ -263,6 +264,11 @@ def test_rules_digest_snooze_and_series_mute_are_personal(
     monkeypatch.setattr(reminder_actions, "datetime", AnchoredDateTime)
 
     _, parent, member, child_user = _seed(session, with_child=True)
+    child = session.get(Child, child_user.child_id)
+    parent.created_at = identity_created_at
+    child.created_at = identity_created_at
+    child_user.created_at = identity_created_at
+    session.flush()
     event = _event(session, member, start=outside_digest_window + timedelta(hours=6))
     event.created_at = outside_digest_window
     preference = get_or_create_preferences(session, user=parent)
