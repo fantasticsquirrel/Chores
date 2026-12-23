@@ -47,7 +47,7 @@ export function EventCard({
       className={classes}
       style={
         {
-          "--calendar-event-color": occurrence.color ?? "#809f84",
+          "--calendar-event-color": occurrence.color ?? "var(--accent-cyan)",
           ...style,
         } as CSSProperties
       }

@@ -44,7 +44,9 @@ describe("Chore finance page", () => {
     expect(
       await screen.findByRole("heading", { name: "Robin’s history" }),
     ).toBeVisible();
-    expect(apiClient.listChoreTransactions).toHaveBeenCalledWith(12);
+    await waitFor(() =>
+      expect(apiClient.listChoreTransactions).toHaveBeenCalledWith(12),
+    );
     expect(apiClient.listChoreTransactions).not.toHaveBeenCalledWith(11);
   });
 

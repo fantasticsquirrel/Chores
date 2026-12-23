@@ -45,7 +45,7 @@
 
 .calendar-print-trigger__error {
   max-width: 18rem;
-  color: #922b43;
+  color: color-mix(in srgb, var(--accent-danger-b) 58%, var(--text-main));
   font-size: 0.82rem;
 }
 

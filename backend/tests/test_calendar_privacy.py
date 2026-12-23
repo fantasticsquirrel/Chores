@@ -55,6 +55,7 @@ def privacy_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
     initialize_database(get_settings())
     factory = get_session_factory(get_settings().database_url)
+    identity_created_at = datetime(2026, 12, 1, 12, tzinfo=UTC)
     with factory() as session:
         household = household_with_owner(
             session, name="Privacy home", timezone="Europe/Berlin"
@@ -63,9 +64,20 @@ def privacy_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         assert owner is not None
         owner.email = "adult.owner.secret@example.test"
         owner.password_hash = hash_password(PASSWORD)
+        owner.created_at = identity_created_at
 
-        child = Child(household_id=household.id, name="Avery", active=True)
-        sibling = Child(household_id=household.id, name="Blake", active=True)
+        child = Child(
+            household_id=household.id,
+            name="Avery",
+            active=True,
+            created_at=identity_created_at,
+        )
+        sibling = Child(
+            household_id=household.id,
+            name="Blake",
+            active=True,
+            created_at=identity_created_at,
+        )
         session.add_all((child, sibling))
         session.flush()
         other_parent = User(
@@ -73,6 +85,7 @@ def privacy_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             email="adult.second.secret@example.test",
             role=UserRole.PARENT,
             password_hash=hash_password(PASSWORD),
+            created_at=identity_created_at,
         )
         child_user = User(
             household_id=household.id,
@@ -80,6 +93,7 @@ def privacy_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             role=UserRole.CHILD,
             child_id=child.id,
             password_hash=hash_password(PASSWORD),
+            created_at=identity_created_at,
         )
         sibling_user = User(
             household_id=household.id,
@@ -87,6 +101,7 @@ def privacy_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             role=UserRole.CHILD,
             child_id=sibling.id,
             password_hash=hash_password(PASSWORD),
+            created_at=identity_created_at,
         )
         session.add_all((other_parent, child_user, sibling_user))
         session.flush()

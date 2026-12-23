@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, Text } from "react-native";
 
 jest.mock("expo-keep-awake", () => ({ useKeepAwake: jest.fn() }));
 
+import { themeDefinitions } from "../../../styles/colors";
+import { contrastRatio } from "../../../test/contrast";
+import { ThemeProvider, useTheme } from "../../../theme/ThemeContext";
 import { CalendarFocusView } from "./CalendarFocusView";
 
 const occurrence = {
@@ -29,6 +32,18 @@ const occurrence = {
   source_kinds: ["event" as const],
   allowed_actions: ["view" as const],
 };
+
+function ThemeSwitch() {
+  const { setTheme } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => setTheme("orbit-club")}
+    >
+      <Text>Use Orbit Club</Text>
+    </Pressable>
+  );
+}
 
 describe("CalendarFocusView", () => {
   afterEach(() => {
@@ -93,5 +108,91 @@ describe("CalendarFocusView", () => {
     expect(screen.getByText("Loading this calendar range…")).toBeTruthy();
     expect(screen.queryByText("Library club")).toBeNull();
     expect(screen.queryByLabelText("Month calendar")).toBeNull();
+  });
+
+  it("updates the signed-in full-screen palette when the app theme changes", () => {
+    render(
+      <ThemeProvider>
+        <ThemeSwitch />
+        <CalendarFocusView
+          active
+          anchor="2026-12-18"
+          layerItems={[]}
+          loading={false}
+          occurrences={[occurrence]}
+          now={new Date("2026-12-18T09:30:00Z")}
+          onClose={jest.fn()}
+          onPresetChange={jest.fn()}
+          onSnapToToday={jest.fn()}
+          preset="today"
+          timeFormat="12h"
+          timezone="Europe/Berlin"
+          visible
+          weekStart="MO"
+        />
+      </ThemeProvider>,
+    );
+
+    fireEvent.press(screen.getByRole("button", { name: "Use Orbit Club" }));
+
+    expect(
+      StyleSheet.flatten(screen.getByLabelText("Today calendar").props.style)
+        .backgroundColor,
+    ).toBe(themeDefinitions["orbit-club"].colors.background);
+  });
+
+  it("uses high-contrast theme colors for signed-in focus labels", () => {
+    Object.values(themeDefinitions).forEach(({ colors }) => {
+      expect(
+        contrastRatio(colors.chipText, colors.background),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(colors.chipText, colors.primarySoft),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(colors.text, colors.primarySoft),
+      ).toBeGreaterThanOrEqual(4.5);
+    });
+
+    render(
+      <ThemeProvider>
+        <CalendarFocusView
+          active
+          anchor="2026-12-18"
+          layerItems={[]}
+          loading={false}
+          occurrences={[occurrence]}
+          now={new Date("2026-12-18T09:30:00Z")}
+          onClose={jest.fn()}
+          onPresetChange={jest.fn()}
+          onSnapToToday={jest.fn()}
+          preset="today"
+          timeFormat="12h"
+          timezone="Europe/Berlin"
+          visible
+          weekStart="MO"
+        />
+      </ThemeProvider>,
+    );
+
+    const colors = themeDefinitions["paper-pine"].colors;
+    const focusLabelColor = StyleSheet.flatten(
+      screen.getByText("Family calendar").props.style,
+    ).color;
+    const personalLabelColor = StyleSheet.flatten(
+      screen.getByText("Personal signed-in view").props.style,
+    ).color;
+
+    expect(focusLabelColor).toBe(colors.chipText);
+    expect(contrastRatio(focusLabelColor, colors.background)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(contrastRatio(focusLabelColor, colors.primarySoft)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(personalLabelColor).toBe(colors.text);
+    expect(
+      contrastRatio(personalLabelColor, colors.primarySoft),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });
