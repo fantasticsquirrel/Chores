@@ -40,6 +40,8 @@ def scoped_trash_db(tmp_path, monkeypatch):
     with factory() as session:
         household = household_with_owner(session, name="Trash home", timezone="UTC")
         owner = session.get(User, household.owner_user_id)
+        # Anchor membership before the fixed Dec 22 series.
+        owner.created_at = datetime(2026, 12, 1, 12, tzinfo=UTC)
         service = ModuleService()
         service.ensure_catalog(session)
         service.set_household_access(
