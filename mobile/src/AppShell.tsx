@@ -7,6 +7,7 @@ import { ActionButton } from "./components/ActionButton";
 import { InlineNotice } from "./components/InlineNotice";
 import { SafeAreaScreen } from "./components/SafeAreaScreen";
 import { useModules } from "./hooks/useModules";
+import { nativePushOwnerPending } from "./hooks/reminderSessionLifecycle";
 import { useSessionBootstrap } from "./hooks/useSessionBootstrap";
 import { canAccessMobileModule } from "./modules/registry";
 import { ModuleAccessProvider } from "./modules/ModuleAccessContext";
@@ -41,7 +42,8 @@ import { resolveAttendanceNavigation } from "./features/homeschool/lib/attendanc
 
 export function AppShell() {
   const { definition, theme } = useTheme();
-  const { loadModules, modules, setModules } = useModules();
+  const { loadModules, modules, modulesResolved, resetModules, setModules } =
+    useModules();
   const {
     activeTab,
     bootstrapping,
@@ -51,8 +53,9 @@ export function AppShell() {
     handleLogout,
     handleParentLogin,
     session,
+    sessionResolution,
     setActiveTab,
-  } = useSessionBootstrap({ loadModules, setModules });
+  } = useSessionBootstrap({ loadModules, resetModules, setModules });
 
   const [moreOpen, setMoreOpen] = useState(false);
   const [choreContext, setChoreContext] = useState<{
@@ -74,11 +77,22 @@ export function AppShell() {
     date: string;
   } | null>(null);
   const [pairedDisplayOpen, setPairedDisplayOpen] = useState(false);
-  const nativePush = useNativePush(session, modules, (tab, context) => {
-    if (tab === "calendar")
-      setCalendarContext({ kind: "calendar", ...context });
-    setActiveTab(tab);
-  }, bootstrapping);
+  const nativePushPending = nativePushOwnerPending({
+    bootstrapping,
+    sessionIndeterminate: sessionResolution === "indeterminate",
+    signedIn: session !== null,
+    modulesResolved: modulesResolved ?? false,
+  });
+  const nativePush = useNativePush(
+    session,
+    modules,
+    (tab, context) => {
+      if (tab === "calendar")
+        setCalendarContext({ kind: "calendar", ...context });
+      setActiveTab(tab);
+    },
+    nativePushPending,
+  );
   useEffect(() => {
     setChoreContext({});
     setCalendarContext(null);
