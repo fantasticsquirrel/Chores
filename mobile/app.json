@@ -33,7 +33,7 @@
     "plugins": [
       "./plugins/with-datastore-16k",
       "expo-sharing",
-      "expo-notifications",
+      "./plugins/with-ios-notifications",
       [
         "expo-audio",
         {

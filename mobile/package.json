@@ -56,7 +56,17 @@
     "scenes:build": "node scripts/build-discovery-scenes.mjs",
     "scenes:check": "node scripts/build-discovery-scenes.mjs --check",
     "scenes:test:browser": "node --test scripts/discovery-scenes/*.browser-check.mjs",
+    "test:native-push-config": "node ../scripts/direct-android-config.test.mjs",
     "pretypecheck": "npm run scenes:check"
+  },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "expo-notifications"
+        ]
+      }
+    }
   },
   "private": true
 }

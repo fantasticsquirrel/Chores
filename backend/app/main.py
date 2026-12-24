@@ -13,6 +13,8 @@ from app.api.calendar import router as calendar_router
 from app.api.calendar_templates import router as calendar_templates_router
 from app.api.calendar_source_options import router as calendar_source_options_router
 from app.api.native_push import router as native_push_router
+from app.api.direct_alerts import router as direct_alerts_router
+from app.api.direct_wake import router as direct_wake_router
 from app.api.family_tree import router as family_tree_router
 from app.config import get_settings
 from app.db import initialize_database
@@ -146,6 +148,8 @@ def create_app(frontend_dist_dir: Path | None = None) -> FastAPI:
     app.include_router(modules_router, prefix=API_PREFIX)
     app.include_router(notifications_router, prefix=API_PREFIX)
     app.include_router(native_push_router, prefix=API_PREFIX)
+    app.include_router(direct_alerts_router, prefix=API_PREFIX)
+    app.include_router(direct_wake_router, prefix=API_PREFIX)
     app.include_router(recipes_router, prefix=API_PREFIX)
     app.include_router(family_tree_router, prefix=API_PREFIX)
     app.include_router(discovery_router, prefix=API_PREFIX)

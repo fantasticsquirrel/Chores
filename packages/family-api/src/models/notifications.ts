@@ -19,6 +19,26 @@ export interface NativePushSubscriptionListResponse {
   items: NativePushSubscriptionResponse[];
 }
 
+export type DirectAlertModule = "calendar" | "chores";
+
+export interface DirectAlert {
+  key: string;
+  module: DirectAlertModule;
+  due_ms: number;
+  expires_ms: number;
+}
+
+export interface DirectAlertSnapshot {
+  version: 1;
+  user_id: number;
+  household_id: number;
+  binding: string;
+  now_ms: number;
+  valid_until_ms: number;
+  enabled: DirectAlertModule[];
+  alerts: DirectAlert[];
+}
+
 export interface NotificationItem {
   id: number;
   module_key: string;

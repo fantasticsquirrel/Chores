@@ -18,6 +18,7 @@ import type { RelatedNavigationContext } from "../../features/notifications/lib/
 import { availableCalendarReminder } from "../../features/notifications/lib/calendarReminderActions";
 import { CalendarInboxReminderActions } from "../../features/notifications/components/CalendarInboxReminderActions";
 import type { NativePushBinding } from "../../features/notifications/lib/useNativePush";
+import { DirectWakeControl } from "../../features/notifications/components/DirectWakeControl";
 
 type ReminderDraft = Omit<NotificationSettings, "due_soon_hours"> & { due_soon_hours: string };
 type ReminderState = { key: string; server: NotificationSettings; draft: ReminderDraft };
@@ -64,6 +65,11 @@ export function NotificationsScreen({ modules, session, onNavigate, nativePush }
   const canManage = allowedRole;
   const data = inbox?.key === key ? inbox.data : null;
   const reminder = reminders?.key === key && settingsEnabled ? reminders : null;
+  const deviceChannels = modules.filter((module) => ["calendar", "chores"].includes(module.key));
+  const visibleDeviceChannels = deviceChannels.filter((module) =>
+    nativePush?.state.status !== "enabled" ||
+    !nativePush.state.enabledModules?.includes(module.key),
+  );
 
   const load = useCallback(async () => {
     const request = ++generation.current;
@@ -266,11 +272,16 @@ export function NotificationsScreen({ modules, session, onNavigate, nativePush }
       <Text accessibilityLiveRegion="polite" style={shellStyles.mutedText}>{nativePush?.state.message ?? "Native push notifications are not available in this preview."}</Text>
       {nativePush ? <View style={formStyles.inlineButtons}>
         {["error", "unavailable"].includes(nativePush.state.status) ? <ActionButton label="Retry device notifications" variant="secondary" disabled={busy || nativePush.state.busy} onPress={nativePush.refresh} /> : null}
-        {modules.filter((module) => ["calendar", "chores"].includes(module.key)).map((module, _index, channels) => (
-          <ActionButton key={module.key} label={channels.length === 1 ? "Enable device notifications" : `Enable ${module.name} device notifications`} variant="secondary" disabled={busy || nativePush.state.busy || ["loading", "unavailable", "signed-out"].includes(nativePush.state.status)} onPress={() => nativePush.enable(module.key)} />
+        {visibleDeviceChannels.map((module) => (
+          <ActionButton key={module.key} label={deviceChannels.length === 1 ? "Enable device notifications" : `Enable ${module.name} device notifications`} variant="secondary" disabled={busy || nativePush.state.busy || ["loading", "unavailable", "signed-out"].includes(nativePush.state.status)} onPress={() => nativePush.enable(module.key)} />
         ))}
         <ActionButton label="Disable device notifications" variant="secondary" disabled={busy || nativePush.state.busy || !nativePush.state.hasRegistration || nativePush.state.status === "signed-out"} onPress={nativePush.disable} />
       </View> : null}
+      <DirectWakeControl
+        api={apiClient}
+        session={session}
+        enabled={nativePush?.state.status === "enabled" && nativePush.state.hasRegistration}
+      />
     </SectionCard>
     <SectionCard title="Browser push">
       <Text style={shellStyles.mutedText}>Browser push is managed separately on the website; you may need to sign in there separately.</Text>

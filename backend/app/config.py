@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import os
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 class SettingsError(ValueError):
@@ -14,6 +16,17 @@ class SettingsError(ValueError):
 
 
 _KEY_VERSION_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_DNS_LABEL_PATTERN = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
+_NON_PUBLIC_DNS_SUFFIXES = (
+    ".home",
+    ".internal",
+    ".invalid",
+    ".lan",
+    ".local",
+    ".localhost",
+    ".onion",
+    ".test",
+)
 
 
 @dataclass(frozen=True)
@@ -33,6 +46,7 @@ class Settings:
     push_vapid_claims_sub: str = "mailto:admin@multihost.ing"
     native_push_enabled: bool = False
     native_push_access_token: str = field(default="", repr=False)
+    direct_wake_origin: str | None = None
     # Password reset is deliberately disabled until the host-side MTA and DNS
     # prerequisites have been reviewed and activated.
     password_reset_enabled: bool = False
@@ -90,6 +104,58 @@ def _default_cookie_secure(app_env: str) -> bool:
 def _default_database_url() -> str:
     repo_root = Path(__file__).resolve().parents[2]
     return f"sqlite:///{repo_root / 'data' / 'chore_tracking.db'}"
+
+
+def _parse_direct_wake_origin(raw: str) -> str | None:
+    value = raw.strip()
+    if not value:
+        return None
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as exc:
+        raise SettingsError(
+            "DIRECT_WAKE_ORIGIN must be an HTTPS origin with a public DNS name."
+        ) from exc
+    if (
+        parsed.scheme != "https"
+        or not hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or port is not None
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or parsed.netloc != hostname
+        or hostname != hostname.lower()
+        or hostname == "ntfy.sh"
+        or hostname.endswith(".ntfy.sh")
+    ):
+        raise SettingsError(
+            "DIRECT_WAKE_ORIGIN must be an HTTPS origin with a public DNS name."
+        )
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    else:
+        raise SettingsError(
+            "DIRECT_WAKE_ORIGIN must use a public DNS name, not an IP address."
+        )
+    if all(re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)", label) for label in hostname.split(".")):
+        raise SettingsError(
+            "DIRECT_WAKE_ORIGIN must use a public DNS name, not an IP address."
+        )
+    labels = hostname.split(".")
+    if (
+        len(labels) < 2
+        or any(_DNS_LABEL_PATTERN.fullmatch(label) is None for label in labels)
+        or hostname == "localhost"
+        or hostname.endswith(_NON_PUBLIC_DNS_SUFFIXES)
+    ):
+        raise SettingsError("DIRECT_WAKE_ORIGIN must use a public DNS name.")
+    return value
 
 
 def _parse_positive_int(raw: str, *, field_name: str) -> int:
@@ -223,6 +289,7 @@ def get_settings() -> Settings:
         push_vapid_claims_sub=os.getenv("PUSH_VAPID_CLAIMS_SUB", "mailto:admin@multihost.ing").strip(),
         native_push_enabled=_parse_bool(os.getenv("NATIVE_PUSH_ENABLED", "false"), field_name="NATIVE_PUSH_ENABLED"),
         native_push_access_token=os.getenv("NATIVE_PUSH_ACCESS_TOKEN", "").strip(),
+        direct_wake_origin=_parse_direct_wake_origin(os.getenv("DIRECT_WAKE_ORIGIN", "")),
         password_reset_enabled=password_reset_enabled,
         password_reset_public_app_url=password_reset_public_app_url,
         password_reset_from_address=password_reset_from_address,

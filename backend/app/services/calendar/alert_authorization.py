@@ -2,37 +2,30 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlencode
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.calendar_alerts import (
     CalendarNotificationLink,
-    CalendarReminderMute,
     CalendarReminderPreference,
     CalendarReminderTrigger,
 )
 from app.models.calendar import (
     CalendarEvent,
-    CalendarMember,
-    CalendarRecurrenceException,
 )
-from app.models.calendar_conflict_scan import CalendarConflictWitness
-from app.models.calendar_requests import CalendarRequest
-from app.models.identity import Child, User
+from app.models.identity import User
 from app.models.notifications import Notification, NotificationDeliveryAttempt
-from app.models.enums import UserRole
-from app.services.modules import ModuleService
-from app.services.calendar.access import CalendarError, can_view_event
-from app.services.calendar.alert_recipients import (
-    event_reminder_member_ids,
-    is_event_reminder_recipient,
-)
-from app.services.calendar.conflict_discovery import (
-    ConflictPair,
-    current_witness_pair,
+from app.services.calendar.alert_recipients import is_event_reminder_recipient
+from app.services.calendar.alert_target_authorization import (
+    active_calendar_user,
+    authorized_event_occurrence,
+    conflict_notification_authorized,
+    conflict_pair_recipient_authorized,
+    request_allowed,
 )
 from app.services.notification_preferences import (
     get_user_notification_settings,
@@ -53,199 +46,10 @@ CATEGORY_PREFERENCE = {
 }
 
 
-def active_calendar_user(session: Session, user: User | None, household_id: int) -> bool:
-    if user is None or not user.active or user.household_id != household_id:
-        return False
-    if user.role == UserRole.CHILD:
-        child = session.get(Child, user.child_id)
-        if child is None or not child.active or child.household_id != household_id:
-            return False
-    return ModuleService().can_access_module(session, user, MODULE_CALENDAR)
-
-
-def authorized_event_occurrence(
-    session: Session,
-    *,
-    user: User,
-    event_id: str,
-    original_occurrence_key: str | None = None,
-) -> CalendarEvent | None:
-    """Resolve the currently effective authorized event for a stable occurrence."""
-    try:
-        event = session.get(CalendarEvent, event_id)
-        if (
-            event is None
-            or event.household_id != user.household_id
-            or event.status not in {"confirmed", "tentative"}
-            or getattr(event, "deleted_at", None) is not None
-        ):
-            return None
-        occurrence_start = None
-        if original_occurrence_key is not None:
-            from app.services.calendar.read_busy import find_event_occurrence
-
-            occurrence_start = find_event_occurrence(
-                session,
-                event=event,
-                original_occurrence_key=original_occurrence_key,
-            ).start_utc
-        if original_occurrence_key is None:
-            effective = event
-        else:
-            exception = session.scalar(select(CalendarRecurrenceException).where(
-                CalendarRecurrenceException.event_id == event.id,
-                CalendarRecurrenceException.household_id == event.household_id,
-                CalendarRecurrenceException.original_occurrence_key == original_occurrence_key,
-            ))
-            if exception is None:
-                effective = event
-            elif exception.action == "cancel" or exception.override_event_id is None:
-                return None
-            else:
-                effective = session.get(CalendarEvent, exception.override_event_id)
-        if (
-            effective is None
-            or effective.household_id != user.household_id
-            or effective.status not in {"confirmed", "tentative"}
-            or getattr(effective, "deleted_at", None) is not None
-            or not can_view_event(
-                session,
-                event=effective,
-                actor=user,
-                occurrence_start=occurrence_start,
-            )
-        ):
-            return None
-        return effective
-    except (CalendarError, LookupError, TypeError, ValueError):
-        return None
-
-
-def _user_member_ids(session: Session, user: User) -> set[str]:
-    conditions = [CalendarMember.user_id == user.id]
-    if user.child_id is not None:
-        conditions.append(CalendarMember.child_id == user.child_id)
-    return set(
-        session.scalars(
-            select(CalendarMember.id).where(
-                CalendarMember.household_id == user.household_id,
-                CalendarMember.active_until.is_(None),
-                or_(*conditions),
-            )
-        )
-    )
-
-
-def conflict_pair_recipient_authorized(
-    session: Session,
-    *,
-    pair: ConflictPair,
-    user: User,
-) -> bool:
-    """Require the affected person and both actual occurrences to authorize."""
-
-    member_ids = _user_member_ids(session, user)
-    if pair.subject_id not in member_ids:
-        return False
-    for occurrence in (pair.left, pair.right):
-        root = session.get(CalendarEvent, occurrence.event_id)
-        effective = authorized_event_occurrence(
-            session,
-            user=user,
-            event_id=occurrence.event_id,
-            original_occurrence_key=occurrence.occurrence_key,
-        )
-        if (
-            root is None
-            or effective is None
-            or root.household_id != user.household_id
-            or not member_ids.intersection(
-                event_reminder_member_ids(
-                    session,
-                    root_event=root,
-                    effective_event=effective,
-                    original_occurrence_key=occurrence.occurrence_key,
-                )
-            )
-            or session.scalar(
-                select(CalendarReminderMute.id).where(
-                    CalendarReminderMute.household_id == user.household_id,
-                    CalendarReminderMute.user_id == user.id,
-                    CalendarReminderMute.event_id.in_({root.id, effective.id}),
-                )
-            )
-        ):
-            return False
-    return pair.overlap_start < pair.overlap_end
-
-
-def _link_matches_conflict_pair(
-    session: Session,
-    *,
-    link: CalendarNotificationLink,
-    pair: ConflictPair,
-) -> bool:
-    if link.target_kind != "calendar_event" or link.event_id is None:
-        return False
-    for occurrence in (pair.left, pair.right):
-        if occurrence.event_id != link.event_id:
-            continue
-        event = session.get(CalendarEvent, occurrence.event_id)
-        expected_key = (
-            occurrence.occurrence_key
-            if event is not None and event.recurrence_json is not None
-            else None
-        )
-        return bool(
-            event is not None
-            and event.household_id == link.household_id
-            and link.original_occurrence_key == expected_key
-        )
-    return False
-
-
-def _conflict_witness_authorized(
-    session: Session,
-    *,
-    notification: Notification,
-    user: User,
-    link: CalendarNotificationLink,
-) -> bool:
-    if (
-        notification.module_key != MODULE_CALENDAR
-        or notification.category != "calendar_conflict"
-        or notification.user_id != user.id
-        or notification.household_id != user.household_id
-        or not active_calendar_user(session, user, notification.household_id)
-    ):
-        return False
-    witnesses = list(
-        session.scalars(
-            select(CalendarConflictWitness)
-            .where(CalendarConflictWitness.notification_id == notification.id)
-            .limit(2)
-        )
-    )
-    if len(witnesses) != 1:
-        return False
-    witness = witnesses[0]
-    if (
-        witness.disposition != "notified"
-        or witness.household_id != notification.household_id
-        or witness.user_id != notification.user_id
-    ):
-        return False
-    member_ids = _user_member_ids(session, user)
-    pair = current_witness_pair(
-        session,
-        witness=witness,
-        member_ids=tuple(member_ids),
-    )
-    return bool(
-        pair is not None
-        and conflict_pair_recipient_authorized(session, pair=pair, user=user)
-        and _link_matches_conflict_pair(session, link=link, pair=pair)
-    )
+@dataclass(frozen=True, slots=True)
+class CalendarTriggerAuthorizationBatch:
+    active_user: bool
+    trigger_ids: frozenset[str]
 
 
 def _invalidate_conflict_notification(
@@ -259,18 +63,6 @@ def _invalidate_conflict_notification(
         link.invalidation_reason = "conflict_no_longer_authorized"
     suppress_calendar_delivery_attempts(session, notification_ids=[notification.id])
     session.flush()
-
-
-def _request_allowed(session: Session, user: User, request_id: str) -> bool:
-    request = session.get(CalendarRequest, request_id)
-    return bool(
-        request is not None
-        and request.household_id == user.household_id
-        and (
-            user.role in {UserRole.PARENT, UserRole.PARENT_ADMIN}
-            or request.requester_user_id == user.id
-        )
-    )
 
 
 def calendar_notification_category_enabled(
@@ -302,6 +94,7 @@ def _trigger_is_current(
     user: User,
     link: CalendarNotificationLink,
     effective_event: CalendarEvent | None,
+    now: datetime | None = None,
 ) -> bool:
     if notification.category not in {"upcoming", "morning_digest", "weekly_digest"}:
         return True
@@ -313,14 +106,14 @@ def _trigger_is_current(
         )
     )
     preference = session.get(CalendarReminderPreference, user.id)
-    now = datetime.now(UTC).replace(tzinfo=None)
+    clock = (now or datetime.now(UTC)).astimezone(UTC).replace(tzinfo=None)
     if (
         trigger is None
         or preference is None
         or trigger.kind != notification.category
         or trigger.state != "queued"
         or trigger.invalidated_at is not None
-        or trigger.expires_at <= now
+        or trigger.expires_at <= clock
         or trigger.rule_revision != preference.version
     ):
         return False
@@ -348,31 +141,44 @@ def authorized_link_metadata(
     *,
     notification: Notification,
     user: User,
+    mutate_invalid: bool = True,
+    now: datetime | None = None,
+    read_only: bool = False,
 ) -> tuple[dict | None, str] | None:
     if notification.user_id != user.id or notification.household_id != user.household_id:
         return None
     link = session.get(CalendarNotificationLink, notification.id)
     is_conflict = notification.category == "calendar_conflict"
     if link is None or link.user_id != user.id or link.household_id != user.household_id:
-        if is_conflict:
+        if is_conflict and mutate_invalid:
             _invalidate_conflict_notification(
                 session, notification=notification, link=link
             )
         return None
     if link.invalidated_at is not None:
-        if is_conflict:
+        if is_conflict and mutate_invalid:
             suppress_calendar_delivery_attempts(
                 session, notification_ids=[notification.id]
             )
         return None
-    if is_conflict and not _conflict_witness_authorized(
-        session, notification=notification, user=user, link=link
+    if is_conflict and not conflict_notification_authorized(
+        session,
+        notification=notification,
+        user=user,
+        link=link,
+        read_only=read_only,
     ):
-        _invalidate_conflict_notification(
-            session, notification=notification, link=link
-        )
+        if mutate_invalid:
+            _invalidate_conflict_notification(
+                session, notification=notification, link=link
+            )
         return None
-    if not active_calendar_user(session, user, notification.household_id):
+    if not active_calendar_user(
+        session,
+        user,
+        notification.household_id,
+        read_only=read_only,
+    ):
         return None
     if not calendar_notification_category_enabled(
         session, notification=notification, user=user
@@ -426,7 +232,11 @@ def authorized_link_metadata(
             target["original_occurrence_key"] = link.original_occurrence_key
             query["occurrence"] = link.original_occurrence_key
         url = f"/chore/calendar?{urlencode(query)}"
-    elif link.target_kind == "calendar_request" and link.request_id and _request_allowed(session, user, link.request_id):
+    elif (
+        link.target_kind == "calendar_request"
+        and link.request_id
+        and request_allowed(session, user, link.request_id)
+    ):
         target = {"kind": "calendar_request", "request_id": link.request_id}
         url = f"/chore/calendar?{urlencode({'request': link.request_id})}"
     else:
@@ -437,19 +247,40 @@ def authorized_link_metadata(
         user=user,
         link=link,
         effective_event=effective_event,
+        now=now,
     ):
         return None
     return {"notification_id": notification.id, "module_key": MODULE_CALENDAR, "link": target}, url
 
 
-def notification_authorized(session: Session, notification: Notification, user: User) -> bool:
+def notification_authorized(
+    session: Session,
+    notification: Notification,
+    user: User,
+    *,
+    mutate_invalid: bool = True,
+    now: datetime | None = None,
+    read_only: bool = False,
+) -> bool:
     if notification.category == "calendar_conflict":
         return authorized_link_metadata(
-            session, notification=notification, user=user
+            session,
+            notification=notification,
+            user=user,
+            mutate_invalid=mutate_invalid,
+            now=now,
+            read_only=read_only,
         ) is not None
     if notification.module_key != MODULE_CALENDAR:
         return notification.user_id == user.id and notification.household_id == user.household_id
-    return authorized_link_metadata(session, notification=notification, user=user) is not None
+    return authorized_link_metadata(
+        session,
+        notification=notification,
+        user=user,
+        mutate_invalid=mutate_invalid,
+        now=now,
+        read_only=read_only,
+    ) is not None
 
 
 def calendar_notification_delivery_authorized(
@@ -458,8 +289,18 @@ def calendar_notification_delivery_authorized(
     notification: Notification,
     user: User,
     channel: str,
+    mutate_invalid: bool = True,
+    now: datetime | None = None,
+    read_only: bool = False,
 ) -> bool:
-    if not notification_authorized(session, notification, user):
+    if not notification_authorized(
+        session,
+        notification,
+        user,
+        mutate_invalid=mutate_invalid,
+        now=now,
+        read_only=read_only,
+    ):
         return False
     settings = get_user_notification_settings(session, user.id).get(
         MODULE_CALENDAR, {}
@@ -476,12 +317,99 @@ def calendar_notification_delivery_authorized(
     return channel == "in_app"
 
 
+def calendar_trigger_authorized(
+    session: Session,
+    *,
+    trigger: CalendarReminderTrigger,
+    user: User,
+    preference: CalendarReminderPreference,
+    now: datetime,
+) -> bool:
+    """Read-only current-target authorization for a persisted reminder trigger."""
+    return trigger.id in authorize_calendar_trigger_batch(
+        session,
+        triggers=[trigger],
+        user=user,
+        preference=preference,
+        now=now,
+    ).trigger_ids
+
+
+def authorize_calendar_trigger_batch(
+    session: Session,
+    *,
+    triggers: list[CalendarReminderTrigger],
+    user: User,
+    preference: CalendarReminderPreference,
+    now: datetime,
+) -> CalendarTriggerAuthorizationBatch:
+    """Authorize a request-local trigger batch with one effective-grant check."""
+    current = now.astimezone(UTC) if now.tzinfo else now.replace(tzinfo=UTC)
+    if (
+        not active_calendar_user(
+            session,
+            user,
+            user.household_id,
+            read_only=True,
+        )
+        or preference.user_id != user.id
+        or preference.household_id != user.household_id
+    ):
+        return CalendarTriggerAuthorizationBatch(False, frozenset())
+    authorized: set[str] = set()
+    for trigger in triggers:
+        expiry = (
+            trigger.expires_at.astimezone(UTC)
+            if trigger.expires_at.tzinfo
+            else trigger.expires_at.replace(tzinfo=UTC)
+        )
+        if (
+            trigger.user_id != user.id
+            or trigger.household_id != user.household_id
+            or trigger.rule_revision != preference.version
+            or expiry <= current
+            or (trigger.kind == "upcoming" and not preference.upcoming)
+            or (trigger.kind == "morning_digest" and not preference.morning_digest)
+            or (trigger.kind == "weekly_digest" and not preference.weekly_digest)
+        ):
+            continue
+        if trigger.event_id is not None:
+            root = session.get(CalendarEvent, trigger.event_id)
+            effective = authorized_event_occurrence(
+                session,
+                user=user,
+                event_id=trigger.event_id,
+                original_occurrence_key=trigger.original_occurrence_key,
+            )
+            if (
+                root is not None
+                and effective is not None
+                and root.version == trigger.event_version
+                and is_event_reminder_recipient(
+                    session,
+                    root_event=root,
+                    effective_event=effective,
+                    original_occurrence_key=trigger.original_occurrence_key,
+                    user=user,
+                )
+            ):
+                authorized.add(trigger.id)
+        elif trigger.request_id is not None:
+            if request_allowed(session, user, trigger.request_id):
+                authorized.add(trigger.id)
+        elif trigger.kind in {"morning_digest", "weekly_digest"}:
+            authorized.add(trigger.id)
+    return CalendarTriggerAuthorizationBatch(True, frozenset(authorized))
+
+
 def suppress_calendar_delivery_attempts(session: Session, *, notification_ids: list[int]) -> None:
     if not notification_ids:
         return
     rows = session.query(NotificationDeliveryAttempt).filter(
         NotificationDeliveryAttempt.notification_id.in_(notification_ids),
-        NotificationDeliveryAttempt.status.in_(("pending", "retry", "processing", "accepted", "receipt_processing")),
+        NotificationDeliveryAttempt.status.in_(
+            ("pending", "retry", "processing", "accepted", "receipt_processing")
+        ),
     )
     for row in rows:
         row.status = "disabled"
@@ -489,10 +417,12 @@ def suppress_calendar_delivery_attempts(session: Session, *, notification_ids: l
 
 __all__ = [
     "active_calendar_user",
+    "authorize_calendar_trigger_batch",
     "authorized_event_occurrence",
     "authorized_link_metadata",
     "calendar_notification_category_enabled",
     "calendar_notification_delivery_authorized",
+    "calendar_trigger_authorized",
     "conflict_pair_recipient_authorized",
     "notification_authorized",
     "suppress_calendar_delivery_attempts",

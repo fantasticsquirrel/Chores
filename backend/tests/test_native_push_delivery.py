@@ -66,20 +66,42 @@ def test_documented_single_message_ticket_shape_is_accepted(queue):
     assert row(queue).status == "accepted"
 
 
-def test_android_message_targets_the_channel_created_by_the_runtime(queue):
-    from pathlib import Path
-    import re
-    runtime = Path(__file__).resolve().parents[2] / "mobile/src/features/notifications/lib/nativePushRuntime.ts"
-    match = re.search(r'setNotificationChannelAsync\("([^"\n]+)"', runtime.read_text())
-    assert match is not None, "native runtime must declare its notification channel"
-    channel = match.group(1)
+def test_legacy_android_message_targets_previous_household_channel(queue):
+    """Existing Android Expo installs retain their original remote channel."""
     make(queue)
     calls = []
+
     def sender(**kwargs):
         calls.append(kwargs)
         return accepted()
+
     assert run(now=NOW, sender=sender) == {"accepted": 1}
-    assert calls[0]["json"].get("channelId") == channel
+    assert calls[0]["json"]["channelId"] == "household"
+
+
+def test_direct_android_channel_registration_matches_notification_builder():
+    from pathlib import Path
+    import re
+
+    coordinator = (
+        Path(__file__).resolve().parents[2]
+        / "mobile/modules/family-direct-alerts/android/src/main/java/ing/multihost/familymanager/alerts/DirectCoordinator.kt"
+    )
+    source = coordinator.read_text()
+    channel = re.search(r'const val CHANNEL_ID = "([^"\n]+)"', source)
+    assert channel is not None and channel.group(1) == "family_direct_alerts_v1"
+    assert re.search(r"NotificationChannel\(CHANNEL_ID,\s*CHANNEL_NAME,", source)
+    assert re.search(r"Notification\.Builder\(applicationContext,\s*CHANNEL_ID\)", source)
+
+
+def test_expo_remote_push_is_preserved_only_in_ios_runtime():
+    from pathlib import Path
+
+    runtime = Path(__file__).resolve().parents[2] / "mobile/src/features/notifications/lib/nativePushRuntime.ts"
+    ios_runtime = runtime.with_name("nativePushRuntime.ios.ts")
+    assert "expo-notifications" not in runtime.read_text()
+    assert "return null" in runtime.read_text()
+    assert "getExpoPushTokenAsync" in ios_runtime.read_text()
 
 
 def test_creation_queues_native_without_vapid_and_deduplicates(queue):
@@ -243,22 +265,37 @@ def test_transport_bounds_stream_and_redacts_failure(monkeypatch):
     assert seen[0][1]["allow_redirects"] is False
 
 
-def test_script_runs_both_durable_workers(monkeypatch, capsys):
+def test_script_runs_all_durable_workers_without_real_providers(monkeypatch, capsys):
     import runpy
     from pathlib import Path
+
+    import app.services.direct_wake as direct_wake
     import app.services.native_push_delivery as native
     import app.services.notification_push as browser
+
     calls = []
+
     def process(kind):
         def worker(**kw):
             calls.append((kind, kw))
             return {"accepted" if kind == "native" else "sent": 1}
+
         return worker
+
     monkeypatch.setattr(native, "process_pending_native_push_deliveries", process("native"))
     monkeypatch.setattr(browser, "process_pending_push_deliveries", process("browser"))
+    monkeypatch.setattr(direct_wake, "process_direct_wake_deliveries", process("direct_wake"))
     runpy.run_path(str(Path(__file__).parents[1] / "scripts/process_push_deliveries.py"), run_name="__main__")
-    assert json.loads(capsys.readouterr().out) == {"browser": {"sent": 1}, "native": {"accepted": 1}}
-    assert calls == [("browser", {"limit": 100}), ("native", {"limit": 100})]
+    assert json.loads(capsys.readouterr().out) == {
+        "browser": {"sent": 1},
+        "native": {"accepted": 1},
+        "direct_wake": {"sent": 1},
+    }
+    assert calls == [
+        ("browser", {"limit": 100}),
+        ("native", {"limit": 100}),
+        ("direct_wake", {"limit": 50}),
+    ]
 
 
 def test_receipt_claim_never_leaks_rebound_actor(queue):

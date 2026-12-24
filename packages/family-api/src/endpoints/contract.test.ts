@@ -5,6 +5,7 @@ import type { AuthSessionResponse } from "../models/auth";
 import type { NotificationSettingUpdate } from "../models/notifications";
 import type { CreateRecipeRequest } from "../models/recipes";
 import { FamilyCoreApiEndpoints } from "./core";
+import { FamilyDirectWakeApiEndpoints } from "./direct-wake";
 import { FamilyNotificationApiEndpoints } from "./notifications";
 import { FamilyRecipeApiEndpoints } from "./recipes";
 import { FamilySupportApiEndpoints, familyApiRoutes } from "./support";
@@ -97,6 +98,7 @@ class EndpointHarness extends FamilyRecipeApiEndpoints {
 describe("split endpoint contracts", () => {
   it("keeps endpoint inheritance and route ownership aligned", () => {
     expectTypeOf<FamilyNotificationApiEndpoints>().toMatchTypeOf<FamilySupportApiEndpoints>();
+    expectTypeOf<FamilyNotificationApiEndpoints>().toMatchTypeOf<FamilyDirectWakeApiEndpoints>();
     expectTypeOf<FamilyCoreApiEndpoints>().toMatchTypeOf<FamilyNotificationApiEndpoints>();
     expectTypeOf<FamilyRecipeApiEndpoints>().toMatchTypeOf<FamilyCoreApiEndpoints>();
   });
@@ -136,6 +138,7 @@ describe("split endpoint contracts", () => {
     const api = new EndpointHarness();
     const settings: NotificationSettingUpdate = { push_enabled: false };
 
+    await api.directAlertSnapshot();
     await api.listNotifications({ unread: 1, limit: 5 });
     await api.getNotification(701);
     await api.markNotificationRead(7);
@@ -150,6 +153,11 @@ describe("split endpoint contracts", () => {
     await api.disablePushSubscriptions();
 
     expect(api.calls).toEqual([
+      {
+        method: "GET",
+        path: "/push/direct/snapshot",
+        query: undefined,
+      },
       {
         method: "GET",
         path: "/notifications",
@@ -191,7 +199,35 @@ describe("split endpoint contracts", () => {
     ]);
   });
 
-  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
+  it("exposes direct wake through the real shared client inheritance chain", async () => {
+    const api = new EndpointHarness();
+    const registration = {
+      endpoint: "https://push.example/topic",
+      p256dh: "public-key",
+      auth: "public-auth-secret",
+      binding: "a".repeat(64),
+      modules: ["calendar", "chores"] as const,
+    };
+
+    await api.directWakeStatus();
+    await api.registerDirectWake(registration);
+    await api.deleteDirectWake();
+
+    expect(api.calls).toEqual([
+      { method: "GET", path: "/push/direct/wake", query: undefined },
+      { method: "PUT", path: "/push/direct/wake", body: registration },
+      { method: "DELETE", path: "/push/direct/wake", query: undefined },
+    ]);
+  });
+
+  it.each([
+    0,
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.MAX_SAFE_INTEGER + 1,
+  ])(
     "rejects invalid notification IDs before transport: %s",
     async (notificationId) => {
       const api = new EndpointHarness();
@@ -207,13 +243,25 @@ describe("split endpoint contracts", () => {
     const api = new EndpointHarness();
     await api.getNativePushConfig();
     await api.listNativePushSubscriptions();
-    await api.createNativePushSubscription({ token: "ExpoPushToken[test]", platform: "android" });
+    await api.createNativePushSubscription({
+      token: "ExpoPushToken[test]",
+      platform: "android",
+    });
     await api.deleteNativePushSubscription(7);
     expect(api.calls).toEqual([
       { method: "GET", path: "/push/native/config", query: undefined },
       { method: "GET", path: "/push/native/subscriptions", query: undefined },
-      { method: "POST", path: "/push/native/subscriptions", body: { token: "ExpoPushToken[test]", platform: "android" }, query: undefined },
-      { method: "DELETE", path: "/push/native/subscriptions/7", query: undefined },
+      {
+        method: "POST",
+        path: "/push/native/subscriptions",
+        body: { token: "ExpoPushToken[test]", platform: "android" },
+        query: undefined,
+      },
+      {
+        method: "DELETE",
+        path: "/push/native/subscriptions/7",
+        query: undefined,
+      },
     ]);
   });
 

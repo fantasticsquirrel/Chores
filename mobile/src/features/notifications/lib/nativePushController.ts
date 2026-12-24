@@ -20,6 +20,7 @@ export type NativePushState = {
   busy: boolean;
   hasRegistration: boolean;
   message: string;
+  enabledModules?: string[];
 };
 type Options = {
   api: ApiClient;

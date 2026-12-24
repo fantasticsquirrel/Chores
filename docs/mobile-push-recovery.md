@@ -1,50 +1,47 @@
-# Mobile device notification recovery
+# Android direct reminder recovery
 
-The authenticated app shell owns device push status and listeners across inbox
-tab changes. Device and browser push controls remain separate. Unsupported web
-previews and Expo Go do not load remote-push SDKs. Foreground presentation does
-not expose household inbox content in OS banners or sounds.
+Android reminder status is owned by the authenticated app shell and native
+`FamilyDirectAlerts` module. Status checks create/read the local channel but do
+not prompt, opt in, or perform network access. Enable is an explicit per-module
+action: create the channel, request OS permission when required, fetch and verify
+the snapshot for the expected actor and household, then persist and arm it.
+Partial or failed enablement must not be reported as active.
 
-If checking server configuration or loading the native runtime temporarily
-fails, Device notifications shows a safe generic message and **Retry device
-notifications**. The same secondary action can recheck an unavailable build or
-server. Retry reads configuration, session-scoped registrations, authoritative
-notification preferences and current OS permission; it never requests permission,
-obtains a token, registers a device, or changes reminder preferences. Enable
-remains an explicit user action.
+On app foreground, relevant edits, periodic network work, and an optional
+self-hosted distributor wake, reconcile from the authoritative server snapshot.
+Transient failures retain the last valid snapshot only until its lease expires.
+Changed actor, household, session binding, or a 401/403 is revocation: cancel
+alarms, jobs, posted notifications, and local consent. Disable and logout do the
+same and invalidate in-flight work. A notification tap opens only the signed-in
+notifications inbox for the matching account; it never follows a payload URL.
 
-A registration and OS permission alone do not mean delivery is enabled. At least
-one accessible module must have an authoritative configured `push_enabled: true`
-policy. Opt-in to one module (for example chores only) is sufficient; every module
-need not be enabled. If all accessible policies are off, the device is reported
-as registered with preferences off, and explicit Enable remains available. If
-preferences cannot be read, status is error, not enabled. A partially successful
-Enable followed by repeated Retry therefore cannot manufacture delivery consent;
-explicit Enable can repair failed preference activation and verifies readback.
-Zero accessible configured notification channels never counts as enabled.
+## Offline limitations
 
-Server registration ownership is independent of OS permission and display status.
-When permission is blocked, the message states that the device remains registered.
-Disable remains operable with a verified enabled session registration, including
-off/error states, and confirms absence after session-scoped deletion. It never
-changes global/browser preferences or registrations owned by another session.
-Token rotation follows verified registration consent, not an unverified delivery
-status; it reads permission without prompting and does not activate preferences.
+Late sync is unavoidable under Doze, force-stop, vendor battery restrictions, or
+network loss. While offline, the device cannot learn that a reminder was edited,
+read, dismissed elsewhere, muted, or that membership/access was removed. It may
+therefore show a previously cached generic alert until expiry. Signing out or
+losing access on another device or at the server also cannot erase this phone's
+cached state until local logout or reconnect; users handling sensitive access
+changes should bring the phone online and open the app, or clear its app data
+under an approved recovery procedure.
 
-Save reminder settings owns the screen's primary action. Device Enable, Disable
-and Retry are secondary, including off, error, enabled and busy states.
+If the optional distributor fails, remove/disable it and verify foreground plus
+periodic sync; do not switch Android to Expo or a Firebase-backed fallback.
+Browser recovery and legacy iOS Expo/APNs recovery are separate and must retain
+their own consent and evidence.
 
-Status checking, enable and disable share one controller busy lock. Repeated
-retry taps are bounded to one in-flight check. Refresh removes previous
-listeners before replacing them; authentication replacement or shell unmount
-invalidates pending completion and navigation. Retry is disabled while busy.
+## Recovery proof checklist
 
-Regression coverage includes temporary configuration/runtime failure, listener
-cleanup, concurrent taps, authentication replacement, permission-prompt and
-registration non-effects, the shell hook binding, and accessible disabled retry.
-Run the notification controller unit tests, native runtime/hook/inbox render
-tests and `npm run mobile:typecheck` after changes.
+- Correct package/signing identity upgraded without clearing data.
+- Permission denial stays off; explicit module opt-in arms only authorized data.
+- Snapshot identity/binding and lease refresh match the signed-in account.
+- Offline generic alert appears on `family_direct_alerts_v1` and opens the inbox.
+- Reboot/time change/app update re-arm within documented timing limits.
+- Cancellation, disable, logout, session replacement, and access loss clear work
+  after local action or reconnect; the offline limitation is disclosed.
+- Operation without the optional distributor is verified; distributor wake, if
+  enabled, triggers sync only and contains no reminder content.
 
-These are source-level tests. Native notification SDK packages/provider
-configuration, a configured physical-device build and real delivery validation
-are separate gates; successful source tests do not establish native delivery.
+Record observed results, not inferred provider or build status. Source tests and
+successful API responses alone are not device proof.

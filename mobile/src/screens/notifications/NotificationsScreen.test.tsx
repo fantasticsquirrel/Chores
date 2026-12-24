@@ -7,8 +7,16 @@ import { ActionButton } from "../../components/ActionButton";
 import type { AuthSessionResponse, FamilyModule, NotificationItem, NotificationSettings } from "../../api/models";
 import { NotificationsScreen } from "./NotificationsScreen";
 
+jest.mock("../../features/notifications/components/DirectWakeControl", () => ({
+  DirectWakeControl: ({ enabled, session: actor }: { enabled: boolean; session: AuthSessionResponse }) =>
+    enabled
+      ? require("react").createElement(require("react-native").Text, null, `Fast wake for ${actor.user.id}`)
+      : null,
+}));
+
 const session: AuthSessionResponse = { user: { id: 1, household_id: 27, email: "parent@example.com", role: "PARENT", is_household_owner: true } };
 const chores: FamilyModule = { key: "chores", name: "Chores", description: "Chores", can_manage: true };
+const calendar: FamilyModule = { key: "calendar", name: "Calendar", description: "Calendar", can_manage: true };
 const settings: NotificationSettings = { in_app_enabled: true, push_enabled: true, daily_digest_enabled: true, daily_digest_time: "08:00", due_soon_enabled: true, due_soon_hours: 24, approval_notifications_enabled: true, quiet_hours_start: "21:00", quiet_hours_end: "07:00" };
 const unread: NotificationItem = { id: 7, module_key: "chores", title: "Approval waiting", body: "Mia completed dishes", category: "submission", severity: "info", link_url: "/chore/board", read_at: null, created_at: "2026-10-04T10:00:00Z", expires_at: null };
 const read: NotificationItem = { ...unread, id: 8, title: "Earlier reminder", link_url: "https://evil.example/board", read_at: "2026-10-04T11:00:00Z" };
@@ -26,6 +34,14 @@ describe("NotificationsScreen", () => {
     jest.spyOn(Linking, "openURL").mockResolvedValue(true);
   });
   afterEach(() => { jest.restoreAllMocks(); });
+  it("mounts fast wake only for a verified active Android direct registration", async () => {
+    const active = {state:{status:"enabled" as const,busy:false,hasRegistration:true,message:"Phone reminders enabled."},refresh:jest.fn(),enable:jest.fn(),disable:jest.fn()};
+    const view = render(<NotificationsScreen modules={[chores]} session={session} onNavigate={jest.fn()} nativePush={active} />);
+    await screen.findByText("Approval waiting"); openSettings();
+    expect(screen.getByText("Fast wake for 1")).toBeTruthy();
+    view.rerender(<NotificationsScreen modules={[chores]} session={session} onNavigate={jest.fn()} nativePush={{...active,state:{...active.state,status:"off"}}} />);
+    expect(screen.queryByText("Fast wake for 1")).toBeNull();
+  });
   it.each(["off","error"] as const)("keeps Disable operable with verified registration in %s, while explicit Enable can recover",async status=>{
     const disable=jest.fn();const enable=jest.fn();
     const nativePush={state:{status,busy:false,hasRegistration:true,message:"Permission is blocked; device remains registered."},refresh:jest.fn(),enable,disable};
@@ -34,6 +50,30 @@ describe("NotificationsScreen", () => {
     expect(screen.getByRole("button",{name:"Disable device notifications"}).props.accessibilityState.disabled).toBe(false);
     fireEvent.press(screen.getByRole("button",{name:"Disable device notifications"}));expect(disable).toHaveBeenCalledTimes(1);
     fireEvent.press(screen.getByRole("button",{name:"Enable device notifications"}));expect(enable).toHaveBeenCalledTimes(1);
+  });
+  it("hides only the verified Calendar enable action and names the remaining Chores action", async () => {
+    const nativePush={state:{status:"enabled" as const,busy:false,hasRegistration:true,enabledModules:["calendar"],message:"Phone reminders enabled for calendar."},refresh:jest.fn(),enable:jest.fn(),disable:jest.fn()};
+    render(<NotificationsScreen modules={[calendar,chores]} session={session} onNavigate={jest.fn()} nativePush={nativePush} />);
+    await screen.findByText("Approval waiting"); openSettings();
+    expect(screen.queryByRole("button",{name:"Enable Calendar device notifications"})).toBeNull();
+    fireEvent.press(screen.getByRole("button",{name:"Enable Chores device notifications"}));
+    expect(nativePush.enable).toHaveBeenCalledWith("chores");
+    expect(screen.getByRole("button",{name:"Disable device notifications"})).toBeTruthy();
+  });
+  it("hides both enable actions when both channels are verified", async () => {
+    const nativePush={state:{status:"enabled" as const,busy:false,hasRegistration:true,enabledModules:["calendar","chores"],message:"Phone reminders enabled for calendar and chores."},refresh:jest.fn(),enable:jest.fn(),disable:jest.fn()};
+    render(<NotificationsScreen modules={[calendar,chores]} session={session} onNavigate={jest.fn()} nativePush={nativePush} />);
+    await screen.findByText("Approval waiting"); openSettings();
+    expect(screen.queryByText(/^Enable .*device notifications$/)).toBeNull();
+    expect(screen.getByRole("button",{name:"Disable device notifications"})).toBeTruthy();
+  });
+  it("shows both named enable actions while off even if stale module data is present", async () => {
+    const nativePush={state:{status:"off" as const,busy:false,hasRegistration:false,enabledModules:["calendar","chores"],message:"Phone reminders are off. Choose what to enable."},refresh:jest.fn(),enable:jest.fn(),disable:jest.fn()};
+    render(<NotificationsScreen modules={[calendar,chores]} session={session} onNavigate={jest.fn()} nativePush={nativePush} />);
+    await screen.findByText("Approval waiting"); openSettings();
+    expect(screen.getByRole("button",{name:"Enable Calendar device notifications"})).toBeTruthy();
+    expect(screen.getByRole("button",{name:"Enable Chores device notifications"})).toBeTruthy();
+    expect(screen.getByRole("button",{name:"Disable device notifications"})).toBeTruthy();
   });
   it.each([
     {status:"off",busy:false},{status:"error",busy:false},{status:"enabled",busy:false},{status:"off",busy:true},

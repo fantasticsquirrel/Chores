@@ -78,7 +78,7 @@ export function AppShell() {
     if (tab === "calendar")
       setCalendarContext({ kind: "calendar", ...context });
     setActiveTab(tab);
-  });
+  }, bootstrapping);
   useEffect(() => {
     setChoreContext({});
     setCalendarContext(null);

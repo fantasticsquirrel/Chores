@@ -1,31 +1,53 @@
-import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import test from 'node:test';
-const require = createRequire(import.meta.url);
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import test from "node:test";
 
-test('native Firebase build configuration accepts only a supplied matching Android app', () => {
-  const config = require('../mobile/app.config.js');
-  const base = require('../mobile/app.json').expo;
+const root = new URL("../", import.meta.url);
+const mobileRoot = new URL("mobile/", root);
+const require = createRequire(import.meta.url);
+const base = JSON.parse(
+  readFileSync(new URL("app.json", mobileRoot), "utf8"),
+).expo;
+
+function googleServiceFiles(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    if (["node_modules", ".expo", "build"].includes(entry.name)) return [];
+    const path = new URL(
+      `${entry.name}${entry.isDirectory() ? "/" : ""}`,
+      directory,
+    );
+    if (entry.isDirectory()) return googleServiceFiles(path);
+    return /^(google-services\.json|GoogleService-Info\.plist)$/.test(
+      entry.name,
+    )
+      ? [path.pathname]
+      : [];
+  });
+}
+
+test("Android ignores Google Services configuration under every environment", () => {
+  const configure = require("../mobile/app.config.js");
   const previous = process.env.GOOGLE_SERVICES_JSON;
-  const dir = mkdtempSync(join(tmpdir(), 'fm-push-config-test-'));
   try {
-    delete process.env.GOOGLE_SERVICES_JSON;
-    assert.equal(config({config:base}).android.googleServicesFile, undefined);
-    const path = join(dir,'google-services.json');
-    process.env.GOOGLE_SERVICES_JSON = path;
-    assert.throws(() => config({config:base}), /Firebase configuration/);
-    writeFileSync(path, JSON.stringify({client:[{client_info:{android_client_info:{package_name:'wrong.fixture.app'}}}]}));
-    assert.throws(() => config({config:base}), /Firebase configuration/);
-    writeFileSync(path, JSON.stringify({project_info:{project_id:'fixture-only'}, client:[{client_info:{android_client_info:{package_name:base.android.package}}}]}));
-    const result = config({config:base});
-    assert.equal(result.android.googleServicesFile, path);
-    assert.equal(result.android.package, base.android.package);
-    assert.deepEqual(result.plugins, base.plugins);
+    for (const value of [undefined, "/definitely/not/google-services.json"]) {
+      if (value === undefined) delete process.env.GOOGLE_SERVICES_JSON;
+      else process.env.GOOGLE_SERVICES_JSON = value;
+
+      const configured = configure({ config: structuredClone(base) });
+      assert.equal(configured.android.googleServicesFile, undefined);
+      assert.equal(
+        configured.android.package,
+        "com.fantasticsquirrel.familymanager",
+      );
+      assert.deepEqual(configured.plugins, base.plugins);
+    }
   } finally {
-    if(previous === undefined) delete process.env.GOOGLE_SERVICES_JSON; else process.env.GOOGLE_SERVICES_JSON=previous;
-    rmSync(dir,{recursive:true,force:true});
+    if (previous === undefined) delete process.env.GOOGLE_SERVICES_JSON;
+    else process.env.GOOGLE_SERVICES_JSON = previous;
   }
+});
+
+test("repository mobile configuration contains no Google Services file", () => {
+  assert.deepEqual(googleServiceFiles(mobileRoot), []);
 });

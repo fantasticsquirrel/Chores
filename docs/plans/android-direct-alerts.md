@@ -1,0 +1,20 @@
+# Android reminders without Google services
+
+Decision: keep Calendar scheduling and permissions on Family Manager. Android should be able to alert for a previously synced reminder without contacting any provider. Avoid a second calendar engine on the phone. The existing Expo delivery path is not a prerequisite for Android. Do not enable the legacy Expo switch to turn these alerts on.
+
+## Delivery paths
+
+1. **Personal schedule.** Project eligible, materialized reminders from the server scheduler and recent authorized notices into a bounded, authenticated snapshot. Send opaque alert keys, delivery and expiry times, the current user/household and a non-credential session binding. No private event names, participants, messages or deep links. Use the existing device channel, per-rule selections, account settings and quiet hours; an inbox-only rule stays inbox-only.
+2. **Offline alarm.** Require explicit opt-in on each installation and OS permission. Reconcile only the selected modules for the current authenticated session. Keep a short, app-private lease (at most one day and never beyond the session). Arm one inexact Android alarm for the next due batch. Replace the schedule, not the user’s calendar. Suppress stale, disabled, expired, dismissed and previously displayed keys. Re-arm on restart, reboot, time change and app update. Use generic lock-screen text and open only the signed-in inbox.
+3. **Direct refresh.** Refresh on app use and relevant edits. A network-constrained system job reconciles while closed. Do not keep a perpetual foreground service running. Use the existing secure session, not a second password, copied session database or external identity. Stop local delivery and retire pending work on logout, changed identity or revocation. A transient outage must not destroy valid reminders.
+4. **Optional faster refresh.** With an operator-configured self-hosted ntfy service and a compatible UnifiedPush distributor, the device may separately opt into encrypted wake-ups. Only a fixed sync instruction travels through the distributor. Never accept event data or navigation targets from it. Each wake causes an authenticated refresh; if the relay is absent, unavailable or disabled, the other paths remain usable. Do not use a public fallback or an upstream Firebase bridge.
+
+## Boundaries
+
+- Android may delay jobs and inexact alarms, especially under Doze, vendor battery restrictions or force-stop. A cached reminder can still fire before a cancellation or remote revocation reaches an offline phone. No server design can erase that window while the phone is disconnected. Bound the window and disclose no private details.
+- Direct reminders do not require Google Play Services, an FCM project, Google credentials, an Expo Push token or the optional relay. Open-source build tools and local libraries are not hosted push services. Keep browser notification settings independent; a user’s choice of browser may have its own push service. iOS is a separate platform.
+- Do not activate real devices, modify operator credentials or publish an APK as part of source verification. Deploy a compatible API before the Android rollout. Preserve the existing minute scheduler, other workers, app signing identity and family opt-ins. Roll back the optional relay independently of direct sync.
+
+## Acceptance checks
+
+Use synthetic households and a fresh test database. Exercise missing and replaced sessions, sibling isolation, module removal, consent, first enable, prior alerts, snooze, quiet hours, cancellation, recurrence and deduplication across due processing. Check with and without a relay. Verify the generated Android manifest, release dependencies and Android-resolved bundle, not just JavaScript imports. Run the native scheduler tests. On an approved phone without Google Play Services, verify upgrade, permission denial, offline delivery, notification tap, reboot, edit and cancellation from another client, logout, reconnect, battery restrictions, and opt-out. Observe the actual posted notification; a server acknowledgement, screenshot fixture or successful build is not device evidence.

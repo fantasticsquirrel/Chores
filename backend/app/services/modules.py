@@ -120,6 +120,37 @@ class ModuleService:
             for module, can_manage in self.user_grants(session, user)
         )
 
+    def can_access_module_read_only(
+        self, session: Session, user: User, module_key: str, *, manage: bool = False
+    ) -> bool:
+        """Apply the normal effective grant rules without catalog initialization."""
+        enabled = set(
+            session.scalars(select(Module.key).where(Module.enabled.is_(True)))
+        )
+        household = dict(
+            session.execute(
+                select(
+                    HouseholdModuleAccess.module_key,
+                    HouseholdModuleAccess.enabled,
+                ).where(HouseholdModuleAccess.household_id == user.household_id)
+            ).all()
+        )
+        overrides = {
+            row.module_key: row
+            for row in session.scalars(
+                select(UserModuleAccess).where(UserModuleAccess.user_id == user.id)
+            )
+        }
+        return any(
+            module.key == module_key and (not manage or can_manage)
+            for module, can_manage in self._effective(
+                user,
+                enabled,
+                household,
+                overrides,
+            )
+        )
+
     def household_grants(self, session: Session, household_id: int):
         users = session.scalars(
             select(User).where(User.household_id == household_id).order_by(User.email)

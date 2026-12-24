@@ -1,4 +1,5 @@
 import type {
+  DirectAlertSnapshot,
   NativePushConfigResponse,
   NativePushSubscriptionCreate,
   NativePushSubscriptionListResponse,
@@ -12,19 +13,36 @@ import type {
   PushSubscriptionCreate,
   PushSubscriptionResponse,
 } from "../models/notifications";
-import { FamilySupportApiEndpoints } from "./support";
+import { FamilyDirectWakeApiEndpoints } from "./direct-wake";
 
-export abstract class FamilyNotificationApiEndpoints extends FamilySupportApiEndpoints {
+export type {
+  DirectWakeModule,
+  DirectWakeRegistration,
+  DirectWakeStatus,
+} from "./direct-wake";
+
+export abstract class FamilyNotificationApiEndpoints extends FamilyDirectWakeApiEndpoints {
+  async directAlertSnapshot(): Promise<DirectAlertSnapshot> {
+    return this.get<DirectAlertSnapshot>("/push/direct/snapshot");
+  }
+
   async getNativePushConfig(): Promise<NativePushConfigResponse> {
     return this.get<NativePushConfigResponse>("/push/native/config");
   }
 
   async listNativePushSubscriptions(): Promise<NativePushSubscriptionListResponse> {
-    return this.get<NativePushSubscriptionListResponse>("/push/native/subscriptions");
+    return this.get<NativePushSubscriptionListResponse>(
+      "/push/native/subscriptions",
+    );
   }
 
-  async createNativePushSubscription(payload: NativePushSubscriptionCreate): Promise<NativePushSubscriptionResponse> {
-    return this.post<NativePushSubscriptionResponse, NativePushSubscriptionCreate>("/push/native/subscriptions", payload);
+  async createNativePushSubscription(
+    payload: NativePushSubscriptionCreate,
+  ): Promise<NativePushSubscriptionResponse> {
+    return this.post<
+      NativePushSubscriptionResponse,
+      NativePushSubscriptionCreate
+    >("/push/native/subscriptions", payload);
   }
 
   async deleteNativePushSubscription(id: number): Promise<void> {

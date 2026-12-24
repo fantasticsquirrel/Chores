@@ -5,6 +5,7 @@ import type { AuthSessionResponse, FamilyModule } from "../api/models";
 import { defaultTabForRole } from "../navigation/tabs";
 import type { AppTab } from "../navigation/types";
 import { formatError, isUnauthorized } from "../utils/format";
+import { loadUnifiedWakeRuntime } from "../features/notifications/lib/unifiedWakeRuntime";
 
 export type ParentLoginInput = { email: string; password: string };
 export type ChildLoginInput = { parentEmail: string; childName: string; password: string };
@@ -74,7 +75,15 @@ export function useSessionBootstrap({ loadModules, setModules }: {
     await applyAuthenticatedSession(nextSession, request);
   }, [applyAuthenticatedSession]);
 
-  const clearSession = useCallback((message: string | null = null) => {
+  const clearSession = useCallback((message: string | null = null, disableWake = true) => {
+    // Authentication may already be invalid; local cleanup is still immediate and offline-safe.
+    if (disableWake) {
+      try {
+        void loadUnifiedWakeRuntime()?.disable().catch(() => undefined);
+      } catch {
+        // Optional native cleanup must not block authentication teardown.
+      }
+    }
     generation.current += 1;
     apiClient.clearAuthentication();
     setSession(null);
@@ -87,9 +96,15 @@ export function useSessionBootstrap({ loadModules, setModules }: {
   const handleLogout = useCallback(async () => {
     const request = ++generation.current;
     try {
-      await apiClient.logout();
+      void loadUnifiedWakeRuntime()?.disable().catch(() => undefined);
+    } catch {
+      // Optional native cleanup must not block server logout.
+    }
+    const logout = apiClient.logout();
+    try {
+      await logout;
     } finally {
-      if (request === generation.current) clearSession();
+      if (request === generation.current) clearSession(null, false);
     }
   }, [clearSession]);
 

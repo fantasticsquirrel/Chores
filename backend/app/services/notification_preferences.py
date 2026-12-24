@@ -91,7 +91,8 @@ def update_user_notification_settings(session: Session, user_id: int, module_key
     ))
     defaults = DEFAULT_CHORE_NOTIFICATION_SETTINGS if module_key == MODULE_CHORES else DEFAULT_CALENDAR_NOTIFICATION_SETTINGS
     settings = _merged_settings(row.settings_json if row else None, defaults)
-    settings.update({key: value for key, value in updates.items() if value is not None and key in settings})
+    allowed_keys = settings.keys() | ({"native_push_enabled"} if module_key == MODULE_CHORES else set())
+    settings.update({key: value for key, value in updates.items() if value is not None and key in allowed_keys})
     now = datetime.now(UTC)
     if row is None:
         session.add(NotificationPreference(user_id=user_id, module_key=module_key, settings_json=json.dumps(settings), updated_at=now))

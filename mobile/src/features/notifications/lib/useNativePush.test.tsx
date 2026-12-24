@@ -9,8 +9,8 @@ jest.mock("./nativePushController", () => ({ NativePushController: class {
  state = {status: "off", busy: false, message: "Off"}; start = mockStart; dispose = mockDispose; enable = jest.fn(); disable = jest.fn(); refresh = mockRefresh;
  constructor(options: { modules: () => unknown[]; onNavigate: (tab: string) => void }) { mockInstances.push({options}); }
 } }));
-jest.mock("./nativePushRuntime", () => ({loadNativePushRuntime: jest.fn()}));
-import { useNativePush } from "./useNativePush";
+jest.mock("./nativePushRuntime.ios", () => ({loadNativePushRuntime: jest.fn()}));
+import { useNativePush } from "./useNativePush.ios";
 const session: AuthSessionResponse = { user: {id: 1, household_id: 2, role: "PARENT", email: "test@example.test", is_household_owner: false} };
 afterEach(() => { jest.clearAllMocks(); mockInstances.length = 0; });
 describe("shell-owned native push lifetime", () => {

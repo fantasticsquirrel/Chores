@@ -136,6 +136,11 @@ const expectedMethodsByFile: Record<string, string[]> = {
     "updateDiscoveryChildAccess",
     "uploadDiscoveryPackage",
   ],
+  "direct-wake.ts": [
+    "deleteDirectWake",
+    "directWakeStatus",
+    "registerDirectWake",
+  ],
   "family-tree-core.ts": [
     "archiveFamilyTreePerson",
     "compareFamilyTreePeople",
@@ -195,6 +200,7 @@ const expectedMethodsByFile: Record<string, string[]> = {
     "createNativePushSubscription",
     "createPushSubscription",
     "deleteNativePushSubscription",
+    "directAlertSnapshot",
     "disablePushSubscriptions",
     "getNativePushConfig",
     "getNotification",
@@ -300,6 +306,7 @@ describe("endpoint group structure", () => {
       "calendar-templates.ts",
       "calendar.ts",
       "core.ts",
+      "direct-wake.ts",
       "discovery-lab.ts",
       "family-tree-core.ts",
       "family-tree-transfer.ts",
@@ -357,7 +364,10 @@ describe("endpoint group structure", () => {
       [...endpointBarrel.matchAll(/from "\.\/([\w-]+)"/g)]
         .map((match) => `${match[1]}.ts`)
         .sort(),
-    ).toEqual(endpointFiles);
+    ).toEqual(endpointFiles.filter((file) => file !== "direct-wake.ts"));
+    expect(readSource(join(endpointsDirectory, "notifications.ts"))).toContain(
+      'from "./direct-wake"',
+    );
     expect(packageManifest.exports["./api-endpoints"]).toBeUndefined();
     expect(packageManifest.exports["./endpoints"]).toBe(
       "./src/endpoints/index.ts",

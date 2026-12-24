@@ -1,60 +1,56 @@
-# Native push setup and verification
+# Android direct reminder setup
 
-This is an opt-in Expo push path, separate from browser Web Push and email.
-It is implemented in source, but defaults **off**; no existing installation or
-production setting is changed by checking out this branch.
+Current Android builds use `FamilyDirectAlerts`: authenticated snapshot sync,
+app-private state, and local inexact alarms. They do not register an Expo token
+and do not require Firebase, FCM, Google Play Services, or Google credentials.
+Browser Web Push and legacy iOS Expo/APNs delivery are separate paths. The
+server's legacy Expo worker remains compatible with already-installed older
+Android apps; operators must not use it as the enablement path for a current
+Android build.
 
-## Provider prerequisites
+## Required configuration
 
-- Keep the real Firebase Android client `google-services.json` outside Git.
-  Its Android package must match `com.fantasticsquirrel.familymanager`.
-- Set `GOOGLE_SERVICES_JSON` to that secure local path before Android prebuild
-  or local build. `mobile/app.config.js` rejects missing/invalid/wrong-package
-  files without printing their contents. This client configuration is **not**
-  the private FCM v1 service-account credential.
-- Configure the app project's FCM v1 service-account credential in EAS for
-  Android, and an APNs key plus appropriate entitlement/profile for iOS.
-  Supply credentials through the provider's secure credential tooling, never
-  in chat, source files, logs, or screenshots.
-- If enhanced Expo push security is enabled, configure the matching
-  `NATIVE_PUSH_ACCESS_TOKEN` privately on the backend.
-- Backend `NATIVE_PUSH_ENABLED` is false by default. Enable it only in an
-  explicitly approved environment after provider/build/device checks.
-- Retain the existing scheduled `backend/scripts/process_push_deliveries.py`
-  invocation: it processes both the browser and native outboxes. It must run
-  repeatedly for native ticket receipt processing, not just once.
+- Build with the trusted absolute HTTPS API base, currently
+  `https://family.multihost.ing/chore-api`. Native requests reject redirects and
+  use only the signed-in native cookie jar.
+- Deploy the compatible `/push/direct/snapshot` API before distributing the
+  Android build. Keep the existing scheduler and inbox processing running.
+- A person must opt in per installation and per module. Android 13+ notification
+  permission is requested only after that tap. `NATIVE_PUSH_ENABLED` and Expo
+  provider credentials do not enable Android direct reminders.
+- The native module creates `family_direct_alerts_v1` and posts its generic
+  notifications to that same channel. The server keeps targeting the legacy
+  `household` channel only for older Android Expo subscriptions.
 
-## User/device flow
+An optional operator-hosted UnifiedPush-compatible distributor may provide
+faster invalidation wake-ups. Configure it independently and only after direct
+sync works. A wake carries no reminder content and merely requests a bounded
+authenticated sync. Do not configure a public fallback or an upstream
+Firebase bridge; periodic network jobs and foreground sync remain the baseline.
 
-1. Sign in to an installed, project-configured native app.
-2. Open Notifications and explicitly enable device notifications.
-3. On Android the `household` notification channel is created before OS
-   permission/token requests and native messages explicitly target that channel.
-   No permission prompt is issued merely by navigating the app.
-4. Registration receipt, current-session inventory, and push preferences are
-   read back before reporting enabled. Permission denial, simulator/Expo Go,
-   missing project, disabled backend, and unavailable runtime are not success.
-5. Disabling revokes the current-session native registrations, verifies their
-   absence, and leaves browser/other-session push preferences alone.
-6. Logout, password changes, expiry, grants and membership changes invalidate
-   queued sends through server-owned session/policy checks. A send already
-   accepted by the provider cannot be recalled; only generic household text
-   and a notification ID are sent, never private titles or content.
-7. Native listeners live with the authenticated shell, not just the inbox.
-   Notification URLs are never executed; routing requires authenticated inbox
-   ownership and the existing role/module destination allowlist. Unavailable
-   or older-than-inventory notification IDs fail closed.
+## Rollout and rollback
 
-## Evidence boundaries
+Roll out the API first, then a same-package, correctly signed APK to a small test
+group. Confirm upgrade compatibility, explicit consent, module selection, denial,
+offline alarm display, notification tap, reboot, cancellation after reconnect,
+logout, and account replacement before widening distribution. Enable an optional
+distributor separately.
 
-Tests with injected senders/receipt readers are explicitly offline fixtures.
-Ticket `accepted` is not `provider_delivered`, and an OK provider receipt still
-is not observed device receipt. A debug APK, prebuild, JS export, or browser
-screenshot is not signed release, installed-device, TalkBack, APNs/FCM, or store
-proof. Preserve separate Android/iOS device receipts and lifecycle checks before
-release approval. Do not uninstall a real app just to produce a clean test; use
-an isolated test identity/build or explicitly approved destructive reset.
+To roll back, disable the optional distributor first; direct polling and cached
+alarms remain independent. If the Android client itself must be rolled back,
+distribute a higher-versionCode APK with the same package and signing key. Do not
+uninstall as a routine rollback because that erases local state. Server-side
+revocation is authoritative after the device reconnects, but cannot retract a
+generic cached alert from an offline phone.
 
-See [subscription safety](native-push-subscriptions.md),
-[worker and receipt states](native-push-delivery.md), and
-[dependency backport integrity](dependency-security-backports.md).
+## Evidence boundary
+
+Source tests and an APK build are not deployment or device-delivery proof. Record
+the API revision, APK hash/package/versionCode/signing-certificate digest, test
+account, OS/device, consent state, sync lease, observed notification channel,
+offline display time, tap destination, reconnect cancellation, and logout result.
+Never include cookies, tokens, private reminder content, or real household data.
+
+See [delivery paths](native-push-delivery.md),
+[recovery limitations](mobile-push-recovery.md), and
+[APK build and rollout](mobile-apk-build.md).

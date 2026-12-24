@@ -1,0 +1,9 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": [
+      "ing.multihost.familymanager.alerts.FamilyDirectAlertsModule",
+      "ing.multihost.familymanager.alerts.FamilyUnifiedWakeModule"
+    ]
+  }
+}

@@ -64,6 +64,7 @@ export class ApiClient extends FamilyTreeApiEndpoints {
   private activeAuthEpoch: number | null = null;
   private authGeneration = 0;
   private authListeners = new Set<() => void>();
+  private directAlertListeners = new Set<() => void>();
 
   private advanceAuthentication(): void {
     this.authGeneration += 1;
@@ -73,6 +74,11 @@ export class ApiClient extends FamilyTreeApiEndpoints {
   subscribeAuthentication(listener: () => void): () => void {
     this.authListeners.add(listener);
     return () => { this.authListeners.delete(listener); };
+  }
+
+  subscribeDirectAlertChanges(listener: () => void): () => void {
+    this.directAlertListeners.add(listener);
+    return () => { this.directAlertListeners.delete(listener); };
   }
 
   // Cookie mutations cannot overtake this operation. Auth invalidates immediately
@@ -395,6 +401,12 @@ export class ApiClient extends FamilyTreeApiEndpoints {
       const detail = extractErrorDetail(data, response.statusText);
       throw new ApiClientError(response.status, detail, data);
     }
+
+    if (
+      init.method !== undefined &&
+      init.method !== "GET" &&
+      /^\/(?:calendar|chores|notification-settings|notifications|submissions)(?:\/|$)/.test(path)
+    ) this.directAlertListeners.forEach((listener) => listener());
 
     if (responseType === "safe-json" && !hasJsonBody) {
       throw new ApiClientError(response.status, "Invalid server response.", undefined);

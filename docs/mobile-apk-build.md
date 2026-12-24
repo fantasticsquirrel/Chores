@@ -1,108 +1,58 @@
-# Android APK Build Workflow
+# Android APK build and rollout
 
-This repo ships the mobile app as an Expo project in `mobile/`. The repeatable
-Android APK path uses EAS Build with the `apk` profile in `mobile/eas.json`.
+The supported Android identity is package
+`com.fantasticsquirrel.familymanager`, Expo app version `1.0.13`, and Android
+`versionCode` 14 at the time of this document. Treat the repository values as
+authoritative when they change. Upgrades must use the same package and production
+signing key; increment both `mobile/app.json` `expo.version` and
+`expo.android.versionCode` for a release.
 
-The APK embeds `EXPO_PUBLIC_API_BASE_URL` at build time. Use an HTTPS backend
-URL ending in `/chore-api`.
+Android direct reminders require no Firebase project, FCM credential,
+`google-services.json`, Google Play Services, or Expo push token. The APK embeds
+`EXPO_PUBLIC_API_BASE_URL`; use the trusted absolute HTTPS API base ending in
+`/chore-api` and deploy its compatible direct-snapshot API before rollout.
 
-## One-time setup
+## Build
 
-1. Sign in to Expo:
-
-   ```bash
-   cd mobile
-   npx --yes eas-cli@20.0.0 login
-   ```
-
-2. Link or create the EAS project:
-
-   ```bash
-   npm run mobile:eas:init
-   ```
-
-3. Set the preview API URL used by the APK profile:
-
-   ```bash
-   npm run mobile:eas:set-api -- https://family.multihost.ing/chore-api
-   ```
-
-## Build an installable APK
-
-From the repository root:
+The configured internal APK profile can be invoked from the repository root:
 
 ```bash
 npm run mobile:apk
 ```
 
-The command typechecks the mobile app, verifies the EAS preview environment has
-`EXPO_PUBLIC_API_BASE_URL`, then starts an Android cloud build with:
-
-```bash
-eas build --platform android --profile apk --non-interactive --wait
-```
-
-When EAS finishes, it prints a download URL for the `.apk`.
-
-To update the API URL and build in one command:
-
-```bash
-EXPO_PUBLIC_API_BASE_URL=https://family.multihost.ing/chore-api npm run mobile:apk
-```
-
-Before cutting a new Android APK, bump both:
-
-- `mobile/app.json` `expo.version`
-- `mobile/app.json` `expo.android.versionCode`
-
-Android uses `versionCode` for APK upgrade/install decisions. Reusing an old
-version code can produce a generic "something went wrong" install failure on a
-phone.
-
-If Android refuses an upgrade, first preserve app data and capture the exact
-package-manager error:
-
-```bash
-adb install -r path/to/family-manager.apk
-```
-
-Do not uninstall as an automatic workaround. A clean uninstall erases local
-app state and requires explicit approval and a backup/reset plan. Diagnose a
-signing-key or version mismatch before considering that destructive action.
-
-Common failures are `INSTALL_FAILED_UPDATE_INCOMPATIBLE` for a signing-key
-conflict, `INSTALL_FAILED_VERSION_DOWNGRADE` for version code problems, and
-`INSTALL_FAILED_OLDER_SDK` if the phone is below Android 7.0.
-
-## Local APK build
-
-Local EAS builds are useful on a machine with Java and an Android SDK installed:
+For an approved local build host with Java and the Android SDK:
 
 ```bash
 EXPO_PUBLIC_API_BASE_URL=https://family.multihost.ing/chore-api npm run mobile:apk:local
 ```
 
-The local output path is:
+The local output is `builds/family-manager.apk`; do not commit APKs. Run mobile
+typecheck/tests and inspect the generated manifest, resolved dependencies, and
+bundle to confirm the direct native module is present and Android remote-push
+SDK/configuration has not returned. A successful command is build evidence only,
+not evidence of signing identity, installation, deployment, or notification
+delivery. No build or deployment is claimed here.
 
-```text
-builds/family-manager.apk
-```
+## Upgrade, rollout, and rollback
 
-Do not commit APKs or local build outputs; `builds/` is intentionally ignored.
-
-## Related commands
+Before distribution, record the APK SHA-256, package, versionName/versionCode,
+and signing-certificate SHA-256. Confirm they match the approved installed app:
 
 ```bash
-npm run mobile:eas:whoami
-npm run mobile:typecheck
-npm run mobile:start
-npm run mobile:android
+adb install -r path/to/family-manager.apk
 ```
 
-## Notes
+Do not uninstall to bypass an error; uninstalling erases the direct-alert consent,
+lease, and other app data. Investigate `INSTALL_FAILED_UPDATE_INCOMPATIBLE`
+(signing mismatch), `INSTALL_FAILED_VERSION_DOWNGRADE` (versionCode), and
+`INSTALL_FAILED_OLDER_SDK` directly.
 
-- `mobile/eas.json` profile `apk` sets Android `buildType` to `apk`, not the
-  default Play Store `.aab`.
-- The production profile remains configured for Android app bundles.
-- iOS builds still require macOS/Xcode locally or an EAS iOS workflow with Apple
-  credentials.
+Roll out API first, then a small same-signature cohort, then widen only after the
+device proof checklist in `native-push-setup.md` passes. Optional self-hosted
+distributor support is a separate rollout and rollback. Roll it back without
+changing direct sync. Client rollback requires a newly built, same-signature APK
+with a higher versionCode; never lower versionCode or silently clear user data.
+
+Keep legacy iOS Expo/APNs build and credential procedures separate. Browser Web
+Push is also unrelated to the Android APK. Current Android build instructions
+must not introduce provider credentials or activate the legacy Expo switch.
