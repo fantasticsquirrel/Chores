@@ -67,4 +67,36 @@ describe("Android shell direct-alert lifetime", () => {
     view.unmount();
     expect(mockDispose).toHaveBeenCalledTimes(1);
   });
+
+  it("waits for restored module access before starting the Android owner", async () => {
+    const chores: FamilyModule[] = [{ key: "chores", name: "Chores", description: "" }];
+    const initialProps: { bootstrapping: boolean; modules: FamilyModule[] } = {
+      bootstrapping: true,
+      modules: [],
+    };
+    const view = renderHook<NativePushBinding, typeof initialProps>(
+      ({ bootstrapping, modules }) => useNativePush(session, modules, jest.fn(), bootstrapping),
+      { initialProps },
+    );
+
+    await act(async () => undefined);
+    expect(mockLoadRuntime).not.toHaveBeenCalled();
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(mockDisable).not.toHaveBeenCalled();
+    expect(mockWakeDisable).not.toHaveBeenCalled();
+
+    view.rerender({ bootstrapping: true, modules: chores });
+    await act(async () => undefined);
+    expect(mockLoadRuntime).not.toHaveBeenCalled();
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(mockDisable).not.toHaveBeenCalled();
+
+    view.rerender({ bootstrapping: false, modules: chores });
+    await waitFor(() => expect(mockStart).toHaveBeenCalledTimes(1));
+    expect(mockInstances).toHaveLength(1);
+    const options = mockInstances[0] as { modules: () => FamilyModule[] };
+    expect(options.modules()).toEqual(chores);
+  });
 });

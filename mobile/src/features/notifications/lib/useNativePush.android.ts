@@ -12,15 +12,15 @@ import { loadUnifiedWakeRuntime } from "./unifiedWakeRuntime";
 const initial: NativePushBinding["state"] = { status: "loading", busy: false, hasRegistration: false, message: "Checking phone reminders..." };
 
 export function useNativePush(session: AuthSessionResponse | null, modules: FamilyModule[], onNavigate: (tab: AppTab) => void, bootstrapping = false): NativePushBinding {
-  const latest = useRef({session, modules, onNavigate});
-  latest.current = {session, modules, onNavigate};
+  const latest = useRef({session, modules, onNavigate, bootstrapping});
+  latest.current = {session, modules, onNavigate, bootstrapping};
   const controller = useRef<DirectAlertController | null>(null);
   const [snapshot, setSnapshot] = useState<{actor: AuthSessionResponse; state: NativePushBinding["state"]} | null>(null);
 
   useEffect(() => {
     let mounted = true;
-    if (!session) return () => { mounted = false; };
-    const current = () => mounted && latest.current.session === session;
+    if (!session || bootstrapping) return () => { mounted = false; };
+    const current = () => mounted && latest.current.session === session && !latest.current.bootstrapping;
     void loadNativePushRuntime().then((runtime) => {
       if (!current()) return;
       if (runtime === null) {
@@ -46,7 +46,7 @@ export function useNativePush(session: AuthSessionResponse | null, modules: Fami
       owner?.dispose();
       if (controller.current === owner) controller.current = null;
     };
-  }, [session]);
+  }, [bootstrapping, session]);
 
   useEffect(() => {
     let current = true;
@@ -59,7 +59,9 @@ export function useNativePush(session: AuthSessionResponse | null, modules: Fami
     return () => { current = false; };
   }, [bootstrapping, session]);
 
-  useEffect(() => { controller.current?.refresh(); }, [modules]);
+  useEffect(() => {
+    if (!bootstrapping && latest.current.session === session) controller.current?.refresh();
+  }, [bootstrapping, modules, session]);
   return {
     state: snapshot?.actor === session ? snapshot.state : initial,
     enable: (moduleKey) => { void controller.current?.enable(moduleKey); },

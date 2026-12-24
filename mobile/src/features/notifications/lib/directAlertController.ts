@@ -2,10 +2,15 @@ import { ApiClientError, type ApiClient } from "../../../api/client";
 import type {
   AuthSessionResponse,
   DirectAlertModule,
-  DirectAlertSnapshot,
   FamilyModule,
 } from "../../../api/models";
 import type { AppTab } from "../../../navigation/types";
+import {
+  bindingPattern,
+  checkedSnapshot,
+  DirectRevocationError,
+  isDirectModule,
+} from "./directAlertValidation";
 import type { NativePushState } from "./nativePushController";
 
 export type DirectStatus = {
@@ -49,9 +54,6 @@ type Options = {
 
 export const DIRECT_ALERT_DEBOUNCE_MS = 300;
 export const DIRECT_ALERT_POLL_MS = 30_000;
-const bindingPattern = /^[a-f0-9]{64}$/;
-const keyPattern = /^[a-f0-9]{64}$/;
-class DirectRevocationError extends Error {}
 
 export class DirectAlertController {
   state: NativePushState = {
@@ -245,12 +247,14 @@ export class DirectAlertController {
         this.publish("off", "Phone reminder permission was not granted. No reminder channel was enabled.");
         return;
       }
-      await this.enableServerChannel(moduleKey);
       const snapshot = checkedSnapshot(
         await this.authenticated(() => this.options.api.directAlertSnapshot()),
         this.options.session,
       );
-      if (!snapshot.enabled.includes(moduleKey)) throw new Error("Channel not authorized");
+      this.requireCurrentModule(moduleKey);
+      await this.enableServerChannel(moduleKey);
+      this.requireCurrentModule(moduleKey);
+      // Native DirectCoordinator.enable fetches and authorizes a fresh snapshot after consent before arming.
       const enabled = checkedStatus(await this.options.runtime.enable(
         trustedBaseUrl(this.options.api.apiBaseUrl),
         this.options.session.user.id,
@@ -265,7 +269,9 @@ export class DirectAlertController {
         confirmed.binding !== snapshot.binding ||
         !enabled.modules.includes(moduleKey) ||
         !confirmed.modules.includes(moduleKey) ||
-        confirmed.modules.some((key) => !this.hasModule(key) || !snapshot.enabled.includes(key)) ||
+        confirmed.modules.some((key) =>
+          !this.hasModule(key) || (key !== moduleKey && !snapshot.enabled.includes(key))
+        ) ||
         !confirmed.permitted ||
         !activeLease(enabled, this.now()) ||
         !activeLease(confirmed, this.now())
@@ -296,9 +302,13 @@ export class DirectAlertController {
     if (moduleKey === "chores") {
       const before = await this.authenticated(() => this.options.api.getNotificationSettings());
       if (before.chores?.native_push_enabled !== true) {
-        await this.authenticated(() =>
-          this.options.api.updateNotificationSettings("chores", { native_push_enabled: true }),
-        );
+        await this.authenticated(() => {
+          this.requireCurrentModule(moduleKey);
+          return this.options.api.updateNotificationSettings(
+            "chores",
+            { native_push_enabled: true },
+          );
+        });
       }
       const after = await this.authenticated(() => this.options.api.getNotificationSettings());
       if (after.chores?.native_push_enabled !== true) throw new Error("Chore channel readback failed");
@@ -309,11 +319,14 @@ export class DirectAlertController {
     if (native?.state !== "enabled") {
       this.calendarConsentOperation ??=
         `direct-calendar-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      await this.authenticated(() => this.options.api.calendarReminderPreferencesUpdate({
-        operation_id: this.calendarConsentOperation!,
-        expected_version: before.preferences.version,
-        changes: { native_push_state: "enabled" },
-      }));
+      await this.authenticated(() => {
+        this.requireCurrentModule(moduleKey);
+        return this.options.api.calendarReminderPreferencesUpdate({
+          operation_id: this.calendarConsentOperation!,
+          expected_version: before.preferences.version,
+          changes: { native_push_state: "enabled" },
+        });
+      });
     }
     const after = await this.authenticated(() => this.options.api.calendarReminderPreferences());
     if (!after.preferences.channel_states.some(
@@ -354,6 +367,12 @@ export class DirectAlertController {
 
   private hasModule(key: string): boolean {
     return isDirectModule(key) && this.options.modules().some((module) => module.key === key);
+  }
+
+  private requireCurrentModule(key: DirectAlertModule): void {
+    if (!this.current() || !this.hasModule(key)) {
+      throw new DirectRevocationError("Direct alert access changed");
+    }
   }
 
   private now(): number {
@@ -405,10 +424,6 @@ export class DirectAlertController {
   }
 }
 
-function isDirectModule(value: unknown): value is DirectAlertModule {
-  return value === "calendar" || value === "chores";
-}
-
 function checkedStatus(value: DirectStatus): CheckedDirectStatus {
   if (
     !value ||
@@ -437,43 +452,6 @@ function activeLease(status: CheckedDirectStatus, nowMs: number): boolean {
   return status.lastSyncMs > 0 &&
     status.validUntilMs > status.lastSyncMs &&
     status.validUntilMs > nowMs;
-}
-
-function checkedSnapshot(
-  value: DirectAlertSnapshot,
-  session: AuthSessionResponse,
-): DirectAlertSnapshot {
-  if (
-    value &&
-    value.version === 1 &&
-    (value.user_id !== session.user.id || value.household_id !== session.user.household_id)
-  ) throw new DirectRevocationError("Direct alert actor changed");
-  if (
-    !value ||
-    value.version !== 1 ||
-    value.user_id !== session.user.id ||
-    value.household_id !== session.user.household_id ||
-    !bindingPattern.test(value.binding) ||
-    !Number.isSafeInteger(value.now_ms) ||
-    !Number.isSafeInteger(value.valid_until_ms) ||
-    value.valid_until_ms <= value.now_ms ||
-    value.valid_until_ms - value.now_ms > 86_400_000 ||
-    !Array.isArray(value.enabled) ||
-    value.enabled.some((module) => !isDirectModule(module)) ||
-    new Set(value.enabled).size !== value.enabled.length ||
-    !Array.isArray(value.alerts) ||
-    value.alerts.length > 256 ||
-    value.alerts.some((alert) =>
-      !alert ||
-      !keyPattern.test(alert.key) ||
-      !isDirectModule(alert.module) ||
-      !Number.isSafeInteger(alert.due_ms) ||
-      !Number.isSafeInteger(alert.expires_ms) ||
-      alert.expires_ms <= alert.due_ms
-    ) ||
-    new Set(value.alerts.map((alert) => alert.key)).size !== value.alerts.length
-  ) throw new Error("Invalid direct snapshot");
-  return value;
 }
 
 function trustedBaseUrl(value: string): string {

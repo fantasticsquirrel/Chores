@@ -1,11 +1,16 @@
 node_modules/
 .expo/
 dist/
+!vendor/security-backports/deepmerge/dist/
+vendor/security-backports/deepmerge/dist/*
+!vendor/security-backports/deepmerge/dist/cjs.js
+!vendor/security-backports/deepmerge/dist/umd.js
 # Integrity-pinned backports include reviewed browser bundles and their worker.
 !vendor/security-backports/node-forge/dist/
 !vendor/security-backports/node-forge/dist/**
 .venv/
 __pycache__/
+.pytest_cache/
 *.pyc
 *.pyo
 .DS_Store

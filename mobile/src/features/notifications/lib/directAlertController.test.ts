@@ -324,4 +324,100 @@ describe("Android direct alert controller", () => {
     expect(s.runtime.disable).toHaveBeenCalledOnce();
     expect(s.controller.state).toMatchObject({ status: "off", hasRegistration: false });
   });
+
+  it.each([
+    ["chores", "unsupported"],
+    ["calendar", "unsupported"],
+    ["chores", "invalid"],
+    ["calendar", "invalid"],
+    ["chores", "changed identity"],
+    ["calendar", "changed identity"],
+  ] as const)(
+    "does not mutate preferences or schedule %s when the snapshot is %s",
+    async (moduleKey, snapshotFailure) => {
+      const s = setup({ modules: [chores, calendar] });
+      if (snapshotFailure === "unsupported") {
+        s.api.directAlertSnapshot.mockRejectedValue(
+          new ApiClientError(404, "Direct alerts are unavailable.", undefined),
+        );
+      } else if (snapshotFailure === "invalid") {
+        s.setSnapshot({ ...snapshot(), binding: "invalid" });
+      } else {
+        s.setSnapshot({ ...snapshot(), user_id: 99 });
+      }
+
+      await s.controller.start();
+      await s.controller.enable(moduleKey);
+
+      expect(s.api.directAlertSnapshot).toHaveBeenCalledOnce();
+      expect(s.api.updateNotificationSettings).not.toHaveBeenCalled();
+      expect(s.api.calendarReminderPreferencesUpdate).not.toHaveBeenCalled();
+      expect(s.runtime.enable).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preflights chores while consent is disabled and uses fresh post-write readbacks", async () => {
+    const s = setup({ modules: [chores, calendar] });
+    s.setSnapshot(snapshot([]));
+    s.api.getNotificationSettings
+      .mockResolvedValueOnce({ chores: { push_enabled: false, native_push_enabled: false } })
+      .mockResolvedValueOnce({ chores: { push_enabled: false, native_push_enabled: true } });
+
+    await s.controller.start();
+    await s.controller.enable("chores");
+
+    expect(s.api.directAlertSnapshot).toHaveBeenCalledOnce();
+    expect(s.api.getNotificationSettings).toHaveBeenCalledTimes(2);
+    expect(s.api.updateNotificationSettings).toHaveBeenCalledWith(
+      "chores",
+      { native_push_enabled: true },
+    );
+    expect(s.api.directAlertSnapshot.mock.invocationCallOrder[0]).toBeLessThan(
+      s.api.updateNotificationSettings.mock.invocationCallOrder[0],
+    );
+    expect(s.api.updateNotificationSettings.mock.invocationCallOrder[0]).toBeLessThan(
+      s.api.getNotificationSettings.mock.invocationCallOrder[1],
+    );
+    expect(s.api.getNotificationSettings.mock.invocationCallOrder[1]).toBeLessThan(
+      s.runtime.enable.mock.invocationCallOrder[0],
+    );
+    expect(s.runtime.enable).toHaveBeenCalledWith(
+      "https://family.multihost.ing/chore-api", 13, 7, binding, "chores",
+    );
+  });
+
+  it("preflights calendar while consent is disabled and uses fresh post-write readbacks", async () => {
+    const s = setup({ modules: [chores, calendar] });
+    s.setSnapshot(snapshot([]));
+    s.api.calendarReminderPreferences
+      .mockResolvedValueOnce({ preferences: { version: 2, channel_states: [
+        { channel: "native_push", state: "disabled" },
+      ] } })
+      .mockResolvedValueOnce({ preferences: { version: 3, channel_states: [
+        { channel: "native_push", state: "enabled" },
+      ] } });
+
+    await s.controller.start();
+    await s.controller.enable("calendar");
+
+    expect(s.api.directAlertSnapshot).toHaveBeenCalledOnce();
+    expect(s.api.calendarReminderPreferences).toHaveBeenCalledTimes(2);
+    expect(s.api.calendarReminderPreferencesUpdate).toHaveBeenCalledWith({
+      operation_id: expect.any(String),
+      expected_version: 2,
+      changes: { native_push_state: "enabled" },
+    });
+    expect(s.api.directAlertSnapshot.mock.invocationCallOrder[0]).toBeLessThan(
+      s.api.calendarReminderPreferencesUpdate.mock.invocationCallOrder[0],
+    );
+    expect(s.api.calendarReminderPreferencesUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+      s.api.calendarReminderPreferences.mock.invocationCallOrder[1],
+    );
+    expect(s.api.calendarReminderPreferences.mock.invocationCallOrder[1]).toBeLessThan(
+      s.runtime.enable.mock.invocationCallOrder[0],
+    );
+    expect(s.runtime.enable).toHaveBeenCalledWith(
+      "https://family.multihost.ing/chore-api", 13, 7, binding, "calendar",
+    );
+  });
 });
